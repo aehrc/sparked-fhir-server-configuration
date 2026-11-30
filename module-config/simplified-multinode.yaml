@@ -169,6 +169,11 @@ cdrNodes:
           versioned.references.respect_for_search_includes: true
           partitioning.enabled: true
           partitioning.partition_selection_mode: "REQUEST_TENANT"
+          # A conditional create (If-None-Exist) of the same identifier in two
+          # partitions: allowed, each partition keeping its own. With the
+          # partition-scoped id index (docs/adr/0002), so sandboxes load the
+          # same published data. Off by default; set 1 Dec 2026.
+          partitioning.conditional_create_duplicate_identifiers.enabled: true
           # search_parameter_seeding.disable_patterns: ""
           # search_parameter_seeding.enable_patterns: ""
           ig_support.ips.generation_strategy_class: "au.org.hl7.fhir.ps.strategy.AupsGenerationStrategy"
