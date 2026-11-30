@@ -404,7 +404,9 @@ script cannot see either) is decided the same way:
 - **Any other principal**, including one holding `DEFAULT` inside a list such as
   `SBX-1,DEFAULT`: allowed, because Smile's own partition check refuses it the
   non-partitionable types. The sandbox reset depends on this: its tenant-only
-  ops clients post a typeless `$delete-expunge` to their tenant base. The
+  ops clients post a transaction of `DELETE` entries to their tenant base
+  (`reset_strategy: tenant-wipe`, live), or a typeless `$delete-expunge`
+  under `reset_strategy: delete-expunge`. The
   allowance is logged at **debug** (`... could not be read by <principal> on
   <tenant>: allowed, the principal holds no DEFAULT grant of its own`), not at
   info, because Platypus, the sandbox seeds and the resets post these all day.
@@ -522,8 +524,8 @@ From a sandbox test tenant token (`SBX-<id>` only, `grant_default_read: false`):
    `200` with an entry status of `200`. It writes nothing, and it takes the same
    path through the script as the Platypus app's form-return and care-team
    transactions (a transaction from a list-shaped principal, body unreadable).
-5. A sandbox seed and a sandbox reset (typeless `$delete-expunge` from the
-   tenant-only ops client) run clean, and no `[consent-default-readonly]` line
+5. A sandbox seed and a sandbox reset (a transaction of `DELETE` entries from
+   the tenant-only ops client under the live `tenant-wipe` strategy) run clean, and no `[consent-default-readonly]` line
    containing `rejected` names an `sbx-*-ops` client.
 6. No `partitions could not be read either` warning and no `could not resolve
    the request partition` warning. The allowance itself is at debug, so its
