@@ -534,9 +534,15 @@ From a sandbox test tenant token (`SBX-<id>` only, `grant_default_read: false`):
 
 Once `grant_default_read` is on (`SBX-<id>,DEFAULT`): check 1 still answers the
 script's `403`; check 2 still answers Smile's `403 ... on the requested
-partition`; check 3 still answers `201` and `200`; and
-`GET /aucore/fhir/DEFAULT/SearchParameter?_summary=count` gives the same total
-as before the switch.
+partition`; check 3 still answers `201` and `200`; and the list of
+`DEFAULT` SearchParameter ids, paged from
+`GET /aucore/fhir/DEFAULT/SearchParameter?_elements=id&_count=200` following
+`next` links, is the same before and after the switch (aucore refuses
+`_summary=count` with HAPI-2038 and `_total=accurate` with HAPI-2037).
+
+Check 4 runs with a SMART access token issued through the Platypus client, not
+over HTTP Basic: the app signs in through `platypus-health`, and the bundle rule
+reads the session that token carries.
 
 ## Rollback
 
