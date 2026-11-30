@@ -38,7 +38,7 @@ Verified on aucore after the change: the same client id 201 in two sandboxes, st
   commit;
   ```
 - An all-partitions read (`/_ALL/Type/id`) of a duplicated id answers 412 HAPI-1099 "Non-unique ID".
-- Conditional create (`If-None-Exist`) of the same identifier in a second partition still answers 409 (`hfj_res_search_url`); the supported key `partitioning.conditional_create_duplicate_identifiers.enabled: true` fixes that (not applied; needs a module restart).
+- Conditional create (`If-None-Exist`) of the same identifier in a second partition answered 409 (`hfj_res_search_url`). The supported key `partitioning.conditional_create_duplicate_identifiers.enabled: true` on aucore's persistence module fixes it; set in `module-config/simplified-multinode.yaml` on 1 Dec 2026 (Kyle: "lets turn it on now"), which rolled the node.
 - This is a hand edit to a vendor-managed schema; Smile support's view is not yet known. Not tested with duplicates: the consent script's and the AU PS `$summary` module's behaviour (no change observed in the post-checks).
 
 ## Rejected
