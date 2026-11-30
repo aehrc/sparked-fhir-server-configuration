@@ -296,6 +296,120 @@ write the type identified.
 `scripts/test_consent_default_readonly.js` covers all of this, including the
 rows that must still be rejected, and runs in CI.
 
+## Non-partitionable types
+
+The script decided where a write lands from the request tenant, and for some
+types that is not where it lands.
+
+HAPI FHIR keeps a fixed set of types out of partitioning
+(`BaseRequestPartitionHelperSvc.NON_PARTITIONABLE_RESOURCE_NAMES` on HAPI FHIR
+master, read 2026-11-30:
+`SearchParameter`, `StructureDefinition`, `Questionnaire`,
+`CapabilityStatement`, `CompartmentDefinition`, `OperationDefinition`,
+`Library`, `ConceptMap`, `CodeSystem`, `ValueSet`, `NamingSystem`,
+`StructureMap`). They live only in `DEFAULT`. Measured on `aucore` on
+2026-11-30 from two sandbox test tenants (both since expired), through
+`/aucore/fhir/SBX-<id>/` with a token whose principal held only its tenant
+partition:
+
+| Request through the tenant base | Answer |
+| --- | --- |
+| `POST` or `PUT` of `Questionnaire` or `SearchParameter` | `422 HAPI-1318: Resource type X can not be partitioned` |
+| `DELETE` of `SearchParameter/<id>`, `StructureDefinition/<id>`, `Questionnaire/<id>` | `403 User does not have access to <Type> resources on the requested partition` |
+| The same `DELETE` as an entry of a transaction posted to the tenant base | the same `403` |
+| `GET` of `SearchParameter` or `StructureDefinition` | the same `403` |
+
+The `403` is Smile authorising the delete against `DEFAULT`. A principal that
+holds `<TENANT>,DEFAULT`, which ADR 0001 point 3 prescribes and the sandbox
+service grants with `grant_default_read`, passes that check, and this script
+saw the request tenant `SBX-<id>`, not `DEFAULT`, and allowed it. The
+participant could then delete `DEFAULT`'s `SearchParameter`s and profiles,
+which are the global registry request validation runs against.
+
+### The rule
+
+For a non-curator principal, a write (anything `isWrite` already classes as
+one: create, update, patch, delete including conditional delete, `$meta-add`,
+`$meta-delete`, `$expunge`, an unlisted operation) whose type is not on
+`PARTITIONABLE_TYPES` is a write to `DEFAULT`, whatever the request tenant, and
+is refused. Reads, curators and writes of partitionable types inside a tenant
+are unchanged.
+
+`PARTITIONABLE_TYPES` is an allowlist: the `aucore` persistence module's
+`resource_types.supported.whitelist` minus the non-partitionable types on it
+(`StructureDefinition`, `SearchParameter`, `Questionnaire`, `StructureMap`).
+A deny-list of HAPI's twelve names would be complete for today's build, but it
+would fail open on a type a later release or Smile CDR adds to that set; the
+allowlist fails closed, and the cost of a type missing from it is a loud `403`
+on participants' own tenants for that type. The test fails if the allowlist and
+the whitelist drift apart, so whitelisting a new partitionable type means adding
+it to the script in the same change.
+
+The type comes from `getResourceName()`, then the `resourceName` property, then
+the URL segment after the tenant.
+
+### Transactions and batches
+
+A transaction or batch posted to the tenant base carries no type of its own,
+and its write entries do not reach the consent service one by one: HAPI's
+`BaseTransactionProcessor` calls the DAOs directly for write entries, so
+`consentStartOperation` runs once, for the outer `TRANSACTION` or `BATCH`
+request. The entries have to be read from the body, and `RequestDetailsJson`
+documents no body member. The script therefore probes for one (`resource` or
+`getResource()`, as a JSON string, a JSON object or a HAPI `Bundle`) and:
+
+- **Entries readable**: refuses the bundle if any write entry (`POST`, `PUT`,
+  `PATCH`, `DELETE`) targets a non-partitionable type by its request URL or its
+  resource, or if an entry's type cannot be read at all. `GET` entries are reads.
+- **Entries unreadable, principal holds `DEFAULT`**: refuses the bundle, because
+  then nothing else stops a `DEFAULT` entry. The principal's partitions come from
+  the user session's `authorities` (`FHIR_ACCESS_PARTITION_NAME` and its
+  argument), read in the same several shapes as the rest of the script.
+- **Entries unreadable, principal does not hold `DEFAULT`**: allows the bundle
+  with an info line (`entries could not be read; allowed`), because Smile's own
+  partition check refuses its `DEFAULT` entries, as measured above.
+- **Neither readable**: allows the bundle with a warning, the same fail-open the
+  script takes when it cannot resolve the partition.
+
+The consequence to know before flipping `grant_default_read`: if the live build
+does not hand the body to the script, a participant holding `DEFAULT` cannot
+post any transaction or batch to its own tenant. The post-deploy check below
+establishes which case the build is in.
+
+Since the script answers before the DAO, a non-curator `POST` or `PUT` of a
+non-partitionable type through a tenant base now answers `403` (`Rejected by
+consent service`) rather than `422 HAPI-1318`, and a tenant `DELETE` of one
+answers the script's `403` rather than Smile's partition `403`.
+
+Each refusal of this kind logs one line:
+
+```text
+[consent-default-readonly] write to DEFAULT by <principal>: SearchParameter is not partitionable (request tenant SBX-<id>), rejected
+[consent-default-readonly] write to DEFAULT by <principal>: transaction entry DELETE StructureDefinition is not partitionable (request tenant SBX-<id>), rejected
+```
+
+### Live check after the roll
+
+From a sandbox tenant token **without** `DEFAULT` (`grant_default_read: false`):
+
+- `DELETE /aucore/fhir/SBX-<id>/SearchParameter/<non-existent id>` answers
+  `403`. Expect the script's `Rejected by consent service` and its log line,
+  since the consent service runs before the DAO's partition check; Smile's
+  partition message instead means the order differs on this build, and is still
+  a refusal.
+- `POST /aucore/fhir/SBX-<id>/Patient` answers `201`.
+- A transaction of one `Patient` entry to the tenant base answers `200`, and the
+  log shows either nothing (entries readable) or the `entries could not be read;
+  allowed` line. That line means a principal holding `DEFAULT` will not be able
+  to post bundles to its tenant.
+- No `neither the entries nor the principal's partitions could be read` warning.
+- Anonymous `GET /aucore/fhir/DEFAULT/metadata` answers `200`, and a smoke search
+  such as `GET /aucore/fhir/DEFAULT/Patient?_count=1` answers `200`.
+
+Once `grant_default_read` is on, the same `DELETE` answers `403` with the
+script's message and log line, and `DEFAULT`'s `SearchParameter` count is
+unchanged.
+
 ## Rollback
 
 > Since the Smile workload moved to Argo CD, "apply" here means merging a PR:
