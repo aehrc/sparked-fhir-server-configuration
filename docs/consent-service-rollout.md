@@ -403,9 +403,12 @@ script cannot see either) is decided the same way:
   stops it reaching a non-partitionable type.
 - **Any other principal**, including one holding `DEFAULT` inside a list such as
   `SBX-1,DEFAULT`: allowed, because Smile's own partition check refuses it the
-  non-partitionable types. The sandbox reset depends on this: its tenant-only
-  ops clients post a typeless `$delete-expunge` to their tenant base. The
-  allowance is logged at **debug** (`... could not be read by <principal> on
+  non-partitionable types. The sandbox reset depends on this: under the live
+  `reset_strategy: tenant-wipe` its tenant-only ops clients send per-resource
+  `DELETE`s, then post a transaction of `DELETE` entries for what is left to
+  their tenant base (under `reset_strategy: delete-expunge`, a typeless
+  `$delete-expunge` instead). The allowance is logged at **debug** (`... could
+  not be read by <principal> on
   <tenant>: allowed, the principal holds no DEFAULT grant of its own`), not at
   info, because Platypus, the sandbox seeds and the resets post these all day.
 - **Authorities unreadable**: allowed with a warning (`the principal's
@@ -522,9 +525,10 @@ From a sandbox test tenant token (`SBX-<id>` only, `grant_default_read: false`):
    `200` with an entry status of `200`. It writes nothing, and it takes the same
    path through the script as the Platypus app's form-return and care-team
    transactions (a transaction from a list-shaped principal, body unreadable).
-5. A sandbox seed and a sandbox reset (typeless `$delete-expunge` from the
-   tenant-only ops client) run clean, and no `[consent-default-readonly]` line
-   containing `rejected` names an `sbx-*-ops` client.
+5. A sandbox seed and a sandbox reset (per-resource `DELETE`s, then a
+   transaction of `DELETE` entries, from the tenant-only ops client under the
+   live `tenant-wipe` strategy) run clean, and no `[consent-default-readonly]`
+   line containing `rejected` names an `sbx-*-ops` client.
 6. No `partitions could not be read either` warning and no `could not resolve
    the request partition` warning. The allowance itself is at debug, so its
    absence from an info-level log is expected; the absence of the warning is
