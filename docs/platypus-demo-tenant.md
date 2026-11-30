@@ -102,16 +102,29 @@ service, verified against this exact account: a `DEFAULT` write returns 403.
 That is a deliberate exception to the tenant-scoping ADR 0001 describes, and it
 exists because of one concrete failure.
 
-Writing a `QuestionnaireResponse` to `PLATYPUS` was rejected with *"User does not
-have access to Questionnaire resources on the requested partition"*. Smile CDR
-authorises the write against the referenced `Questionnaire` type, and
-conformance/definitional resources live in the shared `DEFAULT` partition rather
-than in each tenant. A tenant-only session therefore cannot write a resource that
-references a shared conformance resource at all.
+In August 2026, on Smile CDR 2025.11, writing a `QuestionnaireResponse` to
+`PLATYPUS` was rejected with *"User does not have access to Questionnaire
+resources on the requested partition"*. Smile CDR authorises the write against
+the referenced `Questionnaire` type, and conformance/definitional resources live
+in the shared `DEFAULT` partition rather than in each tenant. Adding `DEFAULT`
+to the user's partition list was recorded then as the fix.
 
-Granting the `DEFAULT` read is the pragmatic fix, and it grants nothing new in
-practice: `DEFAULT` is already anonymously readable, so the session can reach
-nothing it could not have reached unauthenticated. It stays write-protected.
+**That is no longer what the grant does.** Measured read-only on live `aucore`
+(Smile CDR 2026.05.R01) on 2026-11-30, as this user over HTTP Basic: `GET` of
+`DEFAULT/SearchParameter`, `PLATYPUS/SearchParameter`, `DEFAULT/Questionnaire`,
+`PLATYPUS/Questionnaire` and `DEFAULT/StructureDefinition` all answer `403 "User
+does not have access to <Type> resources on the requested partition"`, while
+`GET DEFAULT/Patient` answers `200`. On this build `DEFAULT` inside a list
+(`PLATYPUS,DEFAULT`) reaches `DEFAULT`'s partitionable types only, never the
+non-partitionable conformance types; a local 2026.05.R01 and 2026.11.R01 behave
+the same (see [consent-service-rollout.md](consent-service-rollout.md#non-partitionable-types)).
+Whether a `QuestionnaireResponse` write to `PLATYPUS` still needs `Questionnaire`
+access on this build was not re-measured; the user's grants are unchanged.
+
+What the `DEFAULT` entry still gives is the authenticated read of the curated
+partitionable data, and it grants nothing new in practice: `DEFAULT` is already
+anonymously readable, so the session can reach nothing it could not have
+reached unauthenticated. It stays write-protected.
 
 The cleaner fix would be for the server not to require local access to a
 referenced `Questionnaire` — real `QuestionnaireResponse` resources routinely

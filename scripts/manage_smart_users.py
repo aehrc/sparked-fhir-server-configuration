@@ -111,12 +111,17 @@ def build_authorities(permission_level: str = "read-only",
                 read-write user scoped to a vendor tenant cannot touch DEFAULT
                 at all (see docs/adr/0001-partition-based-multitenancy.md).
                 A user whose authenticated app must read the shared curated data
-                or conformance resources (StructureDefinition/ValueSet/CodeSystem/
-                SearchParameter/Questionnaire, all non-partitionable and resident
-                in DEFAULT) needs DEFAULT in the list, e.g. "PLATYPUS,DEFAULT";
-                the read-only-DEFAULT guarantee is then upheld by the consent
+                needs DEFAULT in the list, e.g. "PLATYPUS,DEFAULT"; the
+                read-only-DEFAULT guarantee is then upheld by the consent
                 service (docs/smart-auth-config.md#authenticated-default-reads),
-                not by withholding partition access.
+                not by withholding partition access. On Smile CDR 2026.05.R01
+                (live aucore, measured 2026-11-30) DEFAULT in a list does NOT
+                reach the non-partitionable conformance types
+                (StructureDefinition, SearchParameter, Questionnaire and the
+                rest): those GETs answer 403 on DEFAULT and on the tenant alike.
+                Never pass DEFAULT as a separate partition authority beside a
+                tenant: that shape lets a non-partitionable write through the
+                tenant base reach DEFAULT (docs/consent-service-rollout.md).
     """
     authorities = [
         {"permission": "ROLE_FHIR_CLIENT"},

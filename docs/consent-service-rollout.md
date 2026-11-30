@@ -328,6 +328,23 @@ one holding `DEFAULT` as a partition grant of its own does, and deleted a
 `DEFAULT` `SearchParameter` through a tenant base; one holding `DEFAULT` inside
 a list (`<TENANT>,DEFAULT`) does not.
 
+Live `aucore` (Smile CDR 2026.05.R01) agrees for the list shape. Measured on
+2026-11-30 around 17:50 AEDT, read-only, as `platypus-demo-patient` (one
+`FHIR_ACCESS_PARTITION_NAME` authority, `PLATYPUS,DEFAULT`) over HTTP Basic:
+
+| Request | Answer |
+| --- | --- |
+| `GET DEFAULT/SearchParameter`, `GET PLATYPUS/SearchParameter` | `403 User does not have access to SearchParameter resources on the requested partition` |
+| `GET DEFAULT/Questionnaire`, `GET PLATYPUS/Questionnaire` | the same `403` for `Questionnaire` |
+| `GET DEFAULT/StructureDefinition` | the same `403` for `StructureDefinition` |
+| `GET DEFAULT/Patient` | `200` |
+
+The same day, a GET-only audit of `aucore`'s principals (11 `local_security`
+users, 4 enabled `smart_auth` clients) found **none** holding `DEFAULT` as a
+`FHIR_ACCESS_PARTITION_NAME` authority of its own beside another partition.
+The only non-sandbox principal with `DEFAULT` in a list is
+`platypus-demo-patient` (`PLATYPUS,DEFAULT`).
+
 ### The rule
 
 For a non-curator principal, a write (anything `isWrite` already classes as
@@ -348,7 +365,19 @@ the whitelist drift apart, so whitelisting a new partitionable type means adding
 it to the script in the same change.
 
 The type comes from `getResourceName()`, then the `resourceName` property, then
-the URL segment after the tenant.
+the URL segment after the tenant (empty segments skipped: Smile answers
+`DEFAULT//Patient` as `DEFAULT/Patient`). Whatever name resolves is checked
+against the allowlist as read, so an odd spelling (`searchParameter`,
+`Search%50arameter`) is refused rather than taken for "no type". A request
+counts as typeless only when no name resolves and the URL has no segment after
+the tenant or one starting with `$`. The tenant segment itself is read as it
+arrives; whether Smile decodes a percent-encoded tenant before it partitions a
+request is not verified.
+
+The four HAPI types on today's whitelist are not the only ones the test keeps
+off the allowlist: it subtracts all twelve of HAPI's names from the whitelist
+and fails if any of them is ever on `PARTITIONABLE_TYPES`, so whitelisting
+`ValueSet` later does not make the test ask for `ValueSet` on the allowlist.
 
 ### Transactions and batches
 
@@ -364,18 +393,28 @@ as `TRANSACTION` too). The entries would have to be read from the body, and
 its resource, or if an entry's type cannot be read. `GET` entries are reads.
 
 On Smile CDR 2026.05.R01 the body is not there (measured below), so the
-principal decides:
+principal decides. A typeless write at a tenant base that is not a bundle (a
+system operation such as `POST SBX-<id>/$delete-expunge`, whose target the
+script cannot see either) is decided the same way:
 
 - **The principal holds `DEFAULT` as a grant of its own** (a
   `FHIR_ACCESS_PARTITION_NAME` whose whole argument is `DEFAULT`, beside its
-  tenant grant or alone): its bundles are refused, because then nothing else
-  stops a non-partitionable entry.
+  tenant grant or alone): the request is refused, because then nothing else
+  stops it reaching a non-partitionable type.
 - **Any other principal**, including one holding `DEFAULT` inside a list such as
-  `SBX-1,DEFAULT`: its bundles are allowed with an info line (`entries could not
-  be read; allowed`), because Smile's own partition check refuses its
-  non-partitionable entries.
-- **Authorities unreadable**: allowed with a warning, the same fail-open the
-  script takes when it cannot resolve the partition.
+  `SBX-1,DEFAULT`: allowed, because Smile's own partition check refuses it the
+  non-partitionable types. The sandbox reset depends on this: its tenant-only
+  ops clients post a typeless `$delete-expunge` to their tenant base. The
+  allowance is logged at **debug** (`... could not be read by <principal> on
+  <tenant>: allowed, the principal holds no DEFAULT grant of its own`), not at
+  info, because Platypus, the sandbox seeds and the resets post these all day.
+- **Authorities unreadable**: allowed with a warning (`the principal's
+  partitions could not be read either, allowing request`), the same fail-open
+  the script takes when it cannot resolve the partition. That includes an
+  authority list that reads but has an item whose `permission` does not: the
+  item could be the `DEFAULT` grant, so it is not read as "no `DEFAULT`
+  grant". `UserSessionDetails` documents only `hasAuthority(thePermission)`,
+  which cannot ask about an argument, so the list is the only way in.
 
 ### Measured on a local Smile CDR 2026.05.R01
 
@@ -401,7 +440,8 @@ is open to a principal holding `DEFAULT` as an authority of its own, and closed
 by Smile for the list shape that `sparked-sandbox` grants with
 `grant_default_read` (`SBX-<id>,DEFAULT`). The consequence for that switch: with
 the list shape, a participant gains no `SearchParameter`, `StructureDefinition`
-or `Questionnaire` read through it either.
+or `Questionnaire` read through it either. Live `aucore` gave the same answers
+for `platypus-demo-patient`'s `PLATYPUS,DEFAULT` on 2026-11-30 (table above).
 
 With the script **after** this change (requests through the `SBX-1` base):
 
@@ -418,12 +458,32 @@ release) gives the same answers for `SBX-1`, `SBX-1,DEFAULT` and the two
 authorities, and that build does not hand the body to the script either.
 
 The `DEFAULT` `SearchParameter` survived every request. The bold cell is the
-cost: a principal holding `DEFAULT` as an authority of its own cannot post any
-transaction or batch to its tenant, because the script cannot tell its
-entries apart. No principal provisioned from this repo or by `sparked-sandbox`
-has that shape today; `platypus-demo-patient` holds `PLATYPUS,DEFAULT`, and the
-Platypus app's form-return and care-team transactions to `PLATYPUS` keep
-working.
+cost: a principal holding `DEFAULT` as an authority of its own beside its
+tenant cannot post any transaction or batch, or any typeless system operation,
+to its tenant, because the script cannot tell what they touch. (Those two
+rules were measured on the container with the script at `a0bbe7a`; the
+typeless rule and the opaque-authority case came later and are covered by the
+unit test only.)
+
+Who holds which shape:
+
+- **`DEFAULT` beside another partition, as two authorities**: no principal on
+  live `aucore` (the GET-only audit of 2026-11-30 above), and nothing in this
+  repo or `sparked-sandbox` provisions it. `register_smart_client.py
+  --update-existing` used to be able to: it appended the new tenant to a
+  client's existing partition grants, so a client registered on `DEFAULT` and
+  later updated with `--tenant X` held both. It now replaces the partition
+  grant.
+- **`DEFAULT` alone, no tenant**: unchanged behaviour, since such a principal
+  has no tenant to post to. In this repo that is `DevTester`, `ANONYMOUS`,
+  `placer` and `filler` (`module-config/users.json.tpl`; `placer` and
+  `filler` are curators anyway), every connectathon user, and every client in
+  `module-config/connectathon-clients.json` and
+  `module-config/platypus-clients.json` (registered with the default tenant).
+- **`DEFAULT` inside a list**: `platypus-demo-patient` (`PLATYPUS,DEFAULT`) and,
+  once `grant_default_read` is on, sandbox participants (`SBX-<id>,DEFAULT`).
+  Their transactions are allowed, so the Platypus app's form-return and
+  care-team transactions to `PLATYPUS` keep working.
 
 Since the script answers before the DAO, a non-curator `POST` or `PUT` of a
 non-partitionable type through a tenant base now answers `403` (`Rejected by
@@ -435,29 +495,48 @@ Each refusal of this kind logs one line:
 ```text
 [consent-default-readonly] write to DEFAULT by <principal>: SearchParameter is not partitionable (request tenant SBX-<id>), rejected
 [consent-default-readonly] write to DEFAULT by <principal>: transaction entries could not be read and the principal holds a DEFAULT grant of its own (request tenant SBX-<id>), rejected
+[consent-default-readonly] write to DEFAULT by <principal>: request with no resource type ($delete-expunge) and the principal holds a DEFAULT grant of its own (request tenant SBX-<id>), rejected
 ```
 
 ### Live check after the roll
 
 The local measurements say what the build does; this confirms aucore agrees.
-From a sandbox tenant token (`SBX-<id>`, `grant_default_read: false`):
+Every `DELETE` below names an id that does not exist
+(`sfsc137-does-not-exist`), directly and as a transaction entry, so no check
+can remove anything even if a rule is wrong.
 
-- `DELETE /aucore/fhir/SBX-<id>/SearchParameter/<non-existent id>` answers
-  `403` with the script's `Rejected by consent service` and its log line (the
-  consent service runs before the DAO's partition check, which answered on
-  2026-11-30).
-- `POST /aucore/fhir/SBX-<id>/Patient` answers `201`.
-- A transaction of one `Patient` entry to the tenant base answers `200`, and the
-  log shows `entries could not be read; allowed`.
-- No `neither the entries nor the principal's partitions could be read` warning.
-- Anonymous `GET /aucore/fhir/DEFAULT/metadata` answers `200`, and a smoke search
-  such as `GET /aucore/fhir/DEFAULT/Patient?_count=1` answers `200`.
+From a sandbox test tenant token (`SBX-<id>` only, `grant_default_read: false`):
 
-Once `grant_default_read` is on (`SBX-<id>,DEFAULT`): the same `DELETE` answers
-the script's `403`; a transaction `DELETE` entry for a `SearchParameter`
-answers Smile's `403 ... on the requested partition`; a tenant transaction of a
-`Patient` still answers `200`; and `DEFAULT`'s `SearchParameter` count is
-unchanged.
+1. `DELETE /aucore/fhir/SBX-<id>/SearchParameter/sfsc137-does-not-exist`
+   answers `403` with the script's `Rejected by consent service`, and the log
+   has `SearchParameter is not partitionable (request tenant SBX-<id>),
+   rejected` (the consent service runs before the DAO's partition check).
+2. A transaction to `SBX-<id>` with one entry, `DELETE
+   SearchParameter/sfsc137-does-not-exist`, answers Smile's `403 ... on the
+   requested partition` (the script allows a tenant-only principal's bundle).
+3. `POST /aucore/fhir/SBX-<id>/Patient` (synthetic) answers `201`, and a
+   transaction of one synthetic `Patient` entry to the tenant base answers
+   `200`.
+4. As `platypus-demo-patient` (`PLATYPUS,DEFAULT`), a transaction to
+   `/aucore/fhir/PLATYPUS` whose only entry is `GET Patient?_count=1` answers
+   `200` with an entry status of `200`. It writes nothing, and it takes the same
+   path through the script as the Platypus app's form-return and care-team
+   transactions (a transaction from a list-shaped principal, body unreadable).
+5. A sandbox seed and a sandbox reset (typeless `$delete-expunge` from the
+   tenant-only ops client) run clean, and no `[consent-default-readonly]` line
+   containing `rejected` names an `sbx-*-ops` client.
+6. No `partitions could not be read either` warning and no `could not resolve
+   the request partition` warning. The allowance itself is at debug, so its
+   absence from an info-level log is expected; the absence of the warning is
+   what shows the authorities were read.
+7. Anonymous `GET /aucore/fhir/DEFAULT/metadata` answers `200`, and a smoke
+   search such as `GET /aucore/fhir/DEFAULT/Patient?_count=1` answers `200`.
+
+Once `grant_default_read` is on (`SBX-<id>,DEFAULT`): check 1 still answers the
+script's `403`; check 2 still answers Smile's `403 ... on the requested
+partition`; check 3 still answers `201` and `200`; and
+`GET /aucore/fhir/DEFAULT/SearchParameter?_summary=count` gives the same total
+as before the switch.
 
 ## Rollback
 

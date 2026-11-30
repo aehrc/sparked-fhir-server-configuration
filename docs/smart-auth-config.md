@@ -291,15 +291,21 @@ write as one and has no partition-scoped read-only variant:
      --patient-id platypus-pat-taylor
    ```
 
-   This is what lets an authenticated session read the curated shared data and
-   the non-partitionable conformance/terminology resources (`StructureDefinition`,
-   `ValueSet`, `CodeSystem`, `SearchParameter`, `Questionnaire`, IG packages) that
-   HAPI FHIR always stores in `DEFAULT`. Without it, an authenticated
-   tenant-scoped session gets a hard `403 "User does not have access to
-   <Type> resources on the requested partition"` for those types, which breaks
-   any authenticated write that references one (e.g. posting a
-   `QuestionnaireResponse` whose `questionnaire` the server resolves against
-   `Questionnaire`).
+   This is what lets an authenticated session read the curated shared data in
+   `DEFAULT`. It does **not** reach the non-partitionable conformance and
+   terminology types (`StructureDefinition`, `ValueSet`, `CodeSystem`,
+   `SearchParameter`, `Questionnaire` and the rest) that HAPI FHIR always stores
+   in `DEFAULT`: measured read-only on live `aucore` (Smile CDR 2026.05.R01) on
+   2026-11-30 as `platypus-demo-patient` (`PLATYPUS,DEFAULT`), `GET` of
+   `SearchParameter`, `Questionnaire` and `StructureDefinition` answered `403
+   "User does not have access to <Type> resources on the requested partition"`
+   on `DEFAULT` and `PLATYPUS` alike, while `GET DEFAULT/Patient` answered
+   `200`. An August 2026 note (on Smile CDR 2025.11) that the list fixed a
+   `Questionnaire` 403 on a `QuestionnaireResponse` write no longer describes
+   the live build. Keep `DEFAULT` inside the one comma-separated authority:
+   `DEFAULT` as a separate authority beside a tenant does reach those types,
+   and lets a non-partitionable write through the tenant base land in
+   `DEFAULT` (see [consent-service-rollout.md](consent-service-rollout.md#non-partitionable-types)).
 
 2. **Reject `DEFAULT` writes with the consent service.** Granting `DEFAULT`
    partition access also permits writes to it, which ADR 0001 forbids for
