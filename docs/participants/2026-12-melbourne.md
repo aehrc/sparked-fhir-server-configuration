@@ -135,7 +135,7 @@ The code is not in this guide.
 - AU Core starter data, with resource ids prefixed by your sandbox id
 - a **Reset** button that clears your sandbox and reloads the starter data
 
-**Dates.** Sandboxes can be created from Wed 2 Dec 2026, 09:00 AEDT until Thu 10 Dec 2026, 17:00 AEDT. Sandboxes for this event expire overnight from Thu 17 to Fri 18 Dec 2026 (AEDT); within the hour after, their clients, login users and holder codes stop working and everything in them is deleted; the Sparked team can still see the deleted versions until it purges them.
+**Dates.** Sandboxes can be created from Wed 2 Dec 2026, 09:00 AEDT until Thu 10 Dec 2026, 17:00 AEDT. Sandboxes for this event expire overnight from Thu 17 to Fri 18 Dec 2026 (AEDT); within the hour after, their clients, login users and holder codes stop working. Everything in them is then deleted, usually within a few hours, and the Sparked team can still see the deleted versions until it purges them.
 
 **Limits.** Up to 10,000 resources in one sandbox, and at most 30 sandboxes live at once for the event. One network address can create up to 3 sandboxes a day until Tue 8 Dec 2026, and up to 60 a day from then (the venue Wi-Fi puts everyone behind one address). Synthetic data only: the Sparked team can see everything in every sandbox.
 
