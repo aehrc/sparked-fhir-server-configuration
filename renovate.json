@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>aehrc/sparked-renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "The Smile CDR sdh-deps module is pinned at v9.0.2 on purpose: the 9.1 and 9.2 module releases break plan for multi-node copyFiles, and aehrc/sparked-argo scripts/check-smilecdr-pairing.py fails any Smile chart version there that differs from this pin. A bump is a deliberate change across both repositories (docs/design/smile-to-argo.md), never a Renovate pull request.",
+      "matchDepNames": [
+        "gitlab.com/smilecdr-public/smile-dh-helm-charts"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "One pull request for the Terraform provider lock updates. A provider update changes what the next terraform apply here does to the Smile stack (Aurora, IAM, secrets), so apply it outside an event freeze.",
+      "matchManagers": [
+        "terraform"
+      ],
+      "matchDatasources": [
+        "terraform-provider"
+      ],
+      "groupName": "terraform providers"
+    }
+  ]
+}
