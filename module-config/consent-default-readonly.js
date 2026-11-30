@@ -546,13 +546,21 @@ function isNonPartitionable(theType) {
  * server base (a transaction, a batch, a system operation).
  *
  * `resourceName` is documented on RequestDetailsJson. The URL is the fallback,
- * taking the segment after the tenant (`/fhir/<TENANT>/<Type>/...`).
+ * taking the segment after the tenant (`/fhir/<TENANT>/<Type>/...`); empty
+ * segments are skipped, because Smile answers `DEFAULT//Patient` as
+ * `DEFAULT/Patient`. A name is returned as read, not checked for its shape:
+ * the caller refuses anything that is not on PARTITIONABLE_TYPES, so an odd
+ * name fails closed. Only a missing segment or one starting with `$` (a
+ * system operation) counts as no type.
  */
 function resolveResourceName(theRequestDetails) {
   var name = tryAccessor(theRequestDetails, 'getResourceName')
     || readString(theRequestDetails, 'resourceName', 'getResourceName');
   if (name) {
-    return isTypeName(name) ? name : null;
+    name = ('' + name).replace(/^\s+/, '').replace(/\s+$/, '');
+    if (name.length > 0) {
+      return name;
+    }
   }
   var url = tryAccessor(theRequestDetails, 'getCompleteUrl');
   if (!url) {
@@ -563,8 +571,13 @@ function resolveResourceName(theRequestDetails) {
   if (marker < 0) {
     return null;
   }
-  var segment = path.substring(marker + '/fhir/'.length).split('/')[1];
-  return isTypeName(segment) ? segment : null;
+  var segments = path.substring(marker + '/fhir/'.length).split('/')
+    .filter(function (theSegment) { return theSegment.length > 0; });
+  var segment = segments[1];
+  if (!segment || segment.charAt(0) === '$') {
+    return null;
+  }
+  return segment;
 }
 
 /** The resource type a bundle entry's request URL names, or null. */
@@ -663,7 +676,15 @@ function nonPartitionableEntry(theEntries) {
  * principal holding `SBX-1` and `DEFAULT` as two authorities, or `DEFAULT`
  * alone, is not refused, and with the script before this change deleted a
  * DEFAULT SearchParameter through the SBX-1 base, directly and as a
- * transaction entry. An argument that will not read counts as DEFAULT.
+ * transaction entry. Live aucore agreed on 2026-11-30 for
+ * `platypus-demo-patient` (`PLATYPUS,DEFAULT`): GET of DEFAULT's and
+ * PLATYPUS's SearchParameter and Questionnaire, and of DEFAULT's
+ * StructureDefinition, answered 403, and GET DEFAULT/Patient 200.
+ *
+ * An argument that will not read counts as DEFAULT. A list whose items exist
+ * but whose permission will not read on one of them gives null, not false:
+ * that item could be the DEFAULT grant. (UserSessionDetails documents only
+ * `hasAuthority(thePermission)`, which cannot ask about an argument.)
  */
 function holdsDefault(theUserSession) {
   if (!theUserSession) {
@@ -673,8 +694,13 @@ function holdsDefault(theUserSession) {
   if (authorities === null) {
     return null;
   }
+  var unreadable = false;
   for (var i = 0; i < authorities.length; i++) {
     var permission = readString(authorities[i], 'permission', 'getPermission');
+    if (permission === null) {
+      unreadable = true;
+      continue;
+    }
     if (permission !== 'FHIR_ACCESS_PARTITION_NAME') {
       continue;
     }
@@ -683,7 +709,7 @@ function holdsDefault(theUserSession) {
       return true;
     }
   }
-  return false;
+  return unreadable ? null : false;
 }
 
 /**
@@ -691,26 +717,36 @@ function holdsDefault(theUserSession) {
  * DEFAULT, as a phrase for the log line, or null when it stays in the
  * request's partition.
  *
- * A typed request is decided by its type. A transaction or batch is decided by
- * its write entries when the script can read them. Smile CDR 2026.05.R01 does
- * not hand the body to the script (measured locally on 2026-11-30: no
- * `resource` or `getResource` on RequestDetailsJson for a transaction or a
- * batch), so in practice the principal decides. A principal holding DEFAULT
- * as a grant of its own (see holdsDefault) has its bundles refused, because
- * then nothing else stops a non-partitionable entry. Any other principal's
- * bundles are allowed, because Smile's own partition check refuses their
- * non-partitionable entries (measured on aucore on 2026-11-30 for a tenant-only
- * grant, and locally for a `<TENANT>,DEFAULT` list). A principal whose
- * authorities will not read is allowed with a warning, the same fail-open the
- * unresolved partition takes.
+ * A typed request is decided by its type: anything not on PARTITIONABLE_TYPES
+ * is refused. A transaction or batch is decided by its write entries when the
+ * script can read them. Smile CDR 2026.05.R01 does not hand the body to the
+ * script (measured locally on 2026-11-30: no `resource` or `getResource` on
+ * RequestDetailsJson for a transaction or a batch), so in practice the
+ * principal decides, and it decides a typeless write the same way (a system
+ * operation such as `$delete-expunge` posted to the tenant base, whose target
+ * the script cannot see either). A principal holding DEFAULT as a grant of its
+ * own (see holdsDefault) has those requests refused, because then nothing else
+ * stops one reaching a non-partitionable type. Any other principal's are
+ * allowed, because Smile's own partition check refuses it the
+ * non-partitionable types (measured on aucore on 2026-11-30 for a tenant-only
+ * grant and for a `<TENANT>,DEFAULT` list, and locally). The sandbox reset
+ * depends on that: its tenant-only ops clients post a typeless
+ * `$delete-expunge` to their tenant base. A principal whose authorities will
+ * not read is allowed with a warning, the same fail-open the unresolved
+ * partition takes.
+ *
+ * The allowance is logged at debug, not info: Platypus, the sandbox seeds and
+ * the sandbox resets post these all day, and the warning is what the live
+ * check looks for.
  */
 function nonPartitionableReason(theRequestDetails, theUserSession, thePartition, thePrincipal) {
   var op = tryAccessor(theRequestDetails, 'getRestOperationType');
   var normalised = op ? normaliseOperationType(op) : null;
   var tenant = clean(thePartition === null ? 'unresolved' : thePartition);
+  var kind;
 
   if (normalised !== null && BUNDLE_OPERATIONS[normalised] === true) {
-    var kind = normalised.toLowerCase();
+    kind = normalised.toLowerCase();
     var entries = readBundleEntries(theRequestDetails);
     if (entries !== null) {
       var hit = nonPartitionableEntry(entries);
@@ -718,27 +754,32 @@ function nonPartitionableReason(theRequestDetails, theUserSession, thePartition,
         : kind + ' entry ' + clean(hit.method) + ' ' + clean(hit.type)
           + ' is not partitionable (request tenant ' + tenant + ')';
     }
-    var reach = holdsDefault(theUserSession);
-    if (reach === true) {
-      return kind + ' entries could not be read and the principal holds a '
-        + PROTECTED_PARTITION + ' grant of its own (request tenant ' + tenant + ')';
+    kind = kind + ' entries could not be read';
+  } else {
+    var type = resolveResourceName(theRequestDetails);
+    if (type !== null) {
+      return isNonPartitionable(type)
+        ? clean(type) + ' is not partitionable (request tenant ' + tenant + ')'
+        : null;
     }
-    if (reach === false) {
-      logLine('info', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
-        + ': entries could not be read; allowed, the principal holds no '
-        + PROTECTED_PARTITION + ' grant of its own');
-      return null;
-    }
-    logLine('warn', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
-      + ': neither the entries nor the principal\'s partitions could be read, '
-      + 'allowing request. Non-partitionable entries are not protected on this build.');
-    return null;
+    var operation = resolveOperationName(theRequestDetails);
+    kind = 'request with no resource type ('
+      + clean(operation || normalised || 'unknown operation') + ')';
   }
 
-  var type = resolveResourceName(theRequestDetails);
-  if (type !== null && isNonPartitionable(type)) {
-    return clean(type) + ' is not partitionable (request tenant ' + tenant + ')';
+  var reach = holdsDefault(theUserSession);
+  if (reach === true) {
+    return kind + ' and the principal holds a ' + PROTECTED_PARTITION
+      + ' grant of its own (request tenant ' + tenant + ')';
   }
+  if (reach === false) {
+    logLine('debug', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
+      + ': allowed, the principal holds no ' + PROTECTED_PARTITION + ' grant of its own');
+    return null;
+  }
+  logLine('warn', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
+    + ': the principal\'s partitions could not be read either, allowing request. '
+    + 'Non-partitionable types are not protected from it on this build.');
   return null;
 }
 

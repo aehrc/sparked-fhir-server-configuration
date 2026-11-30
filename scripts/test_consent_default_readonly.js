@@ -32,6 +32,7 @@ function load(enforce) {
   const logs = [];
   const context = {
     Log: {
+      debug: (m) => logs.push(['debug', m]),
       info: (m) => logs.push(['info', m]),
       warn: (m) => logs.push(['warn', m]),
       error: (m) => logs.push(['error', m]),
@@ -539,11 +540,39 @@ check('a readable bundle from a principal with DEFAULT inside a list is still ju
   decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['DELETE', 'SearchParameter/x']])), defaultInList, null), 'rejected');
 check('a typed non-partitionable write from a principal with DEFAULT inside a list is still rejected',
   decide(load(true), tenantRequest('DELETE', 'DELETE', 'SearchParameter'), defaultInList, null), 'rejected');
-checkLog('that allowance is logged so the live check can see the body was unreadable', unreadableLacks.logs, 'entries could not be read; allowed', true);
+check('that allowance writes one line, at debug (Platypus and the sandbox post these all day)',
+  JSON.stringify(unreadableLacks.logs.map(([level]) => level)), JSON.stringify(['debug']));
+checkLog('the debug line says why it was allowed', unreadableLacks.logs, 'transaction entries could not be read by sbx-client on SBX-1: allowed, the principal holds no DEFAULT grant of its own', true);
 const unreadableUnknown = load(true);
 check('unreadable bundle and unreadable authorities fail open',
   decide(unreadableUnknown, bundleRequest('TRANSACTION'), participant, null), 'authorized');
-checkLog('that fail-open warns', unreadableUnknown.logs, 'neither the entries nor the principal\'s partitions could be read', true);
+checkLog('that fail-open warns', unreadableUnknown.logs, 'partitions could not be read either, allowing request', true);
+check('that warning is at warn level',
+  unreadableUnknown.logs.length === 1 && unreadableUnknown.logs[0][0] === 'warn', true);
+
+// An authority list that reads but whose items do not must not read as
+// "no DEFAULT grant": an opaque item could be it.
+const opaqueItems = Object.assign(userSession('opaque', []), { authorities: [{}, { toString: () => 'x' }] });
+const opaque = load(true);
+check('unreadable bundle from a principal whose authority items will not read fails open',
+  decide(opaque, bundleRequest('TRANSACTION'), opaqueItems, null), 'authorized');
+checkLog('and warns instead of claiming no DEFAULT grant', opaque.logs, 'partitions could not be read either', true);
+checkLog('and does not log the no-DEFAULT allowance', opaque.logs, 'holds no DEFAULT grant', false);
+const partlyOpaque = Object.assign(userSession('partly', []), {
+  authorities: [jsAuthority('FHIR_ALL_WRITE'), { getPermission: () => { throw new Error('enum'); } }, jsAuthority('FHIR_ACCESS_PARTITION_NAME', 'SBX-1')],
+});
+const partly = load(true);
+check('one opaque item among readable ones also fails open with a warning',
+  decide(partly, bundleRequest('TRANSACTION'), partlyOpaque, null), 'authorized');
+checkLog('that warning fires', partly.logs, 'partitions could not be read either', true);
+check('an opaque item does not hide a readable DEFAULT grant',
+  decide(load(true), bundleRequest('TRANSACTION'), Object.assign(userSession('mixed', []), {
+    authorities: [{}, jsAuthority('FHIR_ACCESS_PARTITION_NAME', 'SBX-1'), jsAuthority('FHIR_ACCESS_PARTITION_NAME', 'DEFAULT')],
+  }), null),
+  'rejected');
+check('an empty authority list reads as no DEFAULT grant',
+  decide(load(true), bundleRequest('TRANSACTION'), Object.assign(userSession('empty', []), { authorities: [] }), null),
+  'authorized');
 check('a partition grant whose argument will not read counts as holding DEFAULT',
   decide(load(true), bundleRequest('TRANSACTION'), Object.assign(userSession('odd', []), { authorities: [{ permission: 'FHIR_ACCESS_PARTITION_NAME' }] }), null),
   'rejected');
@@ -556,11 +585,54 @@ check('tenant principal reading SearchParameter is allowed by the script',
 check('tenant principal reading StructureDefinition by id is allowed by the script',
   decide(load(true), tenantRequest('READ', 'GET', 'StructureDefinition'), tenantOnly, null), 'authorized');
 
-check('a request with no resource type (system $expunge at a tenant base) is unchanged',
-  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'EXTENDED_OPERATION_SERVER', getOperation: '$expunge', getRequestType: 'POST' }), tenantAndDefault, null),
+// A typeless write at a tenant base (a system operation) names no type the
+// script can check, so the principal decides, as for an unreadable bundle.
+/** A system operation posted to the SBX-1 base. */
+function systemOperation(name) {
+  return requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'EXTENDED_OPERATION_SERVER', getOperation: name, getRequestType: 'POST' });
+}
+const typelessRefusal = load(true);
+check('typeless $delete-expunge at a tenant base from a principal holding DEFAULT outright is rejected',
+  decide(typelessRefusal, systemOperation('$delete-expunge'), tenantAndDefault, clientSession('sbx-client')), 'rejected');
+checkLog('its log line names the operation', typelessRefusal.logs,
+  'write to DEFAULT by sbx-client via sbx-client: request with no resource type ($delete-expunge) and the principal holds a DEFAULT grant of its own (request tenant SBX-1), rejected', true);
+check('typeless $expunge at a tenant base from a principal holding DEFAULT alone is rejected',
+  decide(load(true), systemOperation('$expunge'), sandboxParticipant(['DEFAULT']), null), 'rejected');
+check('a typeless POST with no operation type from a principal holding DEFAULT outright is rejected',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRequestType: 'POST' }), tenantAndDefault, null), 'rejected');
+const resetOps = load(true);
+check('typeless $delete-expunge from a tenant-only ops client is allowed (the sandbox reset)',
+  decide(resetOps, systemOperation('$delete-expunge'), tenantOnlyJava, clientSession('sbx-1-ops')), 'authorized');
+check('and logs only at debug', resetOps.logs.every(([level]) => level === 'debug'), true);
+check('typeless $delete-expunge from a principal with DEFAULT inside a list is allowed',
+  decide(load(true), systemOperation('$delete-expunge'), defaultInList, null), 'authorized');
+const typelessUnknown = load(true);
+check('typeless $delete-expunge with unreadable authorities fails open',
+  decide(typelessUnknown, systemOperation('$delete-expunge'), participant, null), 'authorized');
+checkLog('and warns', typelessUnknown.logs, 'request with no resource type ($delete-expunge) by platypus-demo-patient on SBX-1: the principal\'s partitions could not be read either', true);
+check('a typeless read-only operation ($validate) is not a write and is allowed',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'EXTENDED_OPERATION_SERVER', getOperation: '$validate', getRequestType: 'POST' }), tenantAndDefault, null),
   'authorized');
-check('a typeless POST at a tenant base with no operation type is unchanged',
-  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRequestType: 'POST' }), tenantAndDefault, null),
+
+// A resolved type name is refused unless it is on the allowlist, whatever it
+// looks like; only the URL fallback decides that a request has no type.
+check('an odd resolved type name (lower case) is refused, not treated as typeless',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'searchParameter'), tenantOnly, null), 'rejected');
+check('an odd resolved type name (encoded) is refused',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'Search%50arameter'), tenantOnly, null), 'rejected');
+check('a resolved type name with surrounding space is trimmed and allowed when listed',
+  decide(load(true), tenantRequest('CREATE', 'POST', ' Patient '), tenantOnly, null), 'authorized');
+check('the URL fallback skips empty segments (SBX-1//SearchParameter)',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'DELETE', getRequestType: 'DELETE', getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1//SearchParameter/x' }), tenantOnly, null),
+  'rejected');
+check('the URL fallback refuses an odd segment',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'DELETE', getRequestType: 'DELETE', getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1/searchparameter/x' }), tenantOnly, null),
+  'rejected');
+check('the URL fallback reads a partitionable type past empty segments',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'CREATE', getRequestType: 'POST', getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir//SBX-1//Patient' }), tenantOnly, null),
+  'authorized');
+check('the URL fallback treats a $ segment as no type (tenant-only principal allowed)',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'EXTENDED_OPERATION_SERVER', getOperation: '$delete-expunge', getRequestType: 'POST', getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1/$delete-expunge' }), tenantOnly, null),
   'authorized');
 check('a typeless write to DEFAULT is still rejected by the DEFAULT rule',
   decide(load(true), requestDetails({ getTenantId: 'DEFAULT', getRestOperationType: 'TRANSACTION', getRequestType: 'POST' }), tenantAndDefault, null),
@@ -578,8 +650,22 @@ checkLog('observe mode logs it as would be rejected', observedNp.logs, 'SearchPa
 
 // The allowlist must track the aucore whitelist. A type whitelisted there and
 // missing here would 403 every participant write of it on their own tenant; a
-// conformance type wrongly listed here would reopen DEFAULT.
-const NON_PARTITIONABLE_ON_AUCORE = ['StructureDefinition', 'SearchParameter', 'Questionnaire', 'StructureMap'];
+// conformance type wrongly listed here would reopen DEFAULT. All twelve of
+// HAPI's non-partitionable names are subtracted, not only the ones aucore
+// whitelists today, so whitelisting ValueSet later never makes this test ask
+// for ValueSet on the allowlist.
+// HAPI FHIR BaseRequestPartitionHelperSvc.NON_PARTITIONABLE_RESOURCE_NAMES
+// (master, read 2026-11-30; docs/consent-service-rollout.md).
+const HAPI_NON_PARTITIONABLE = [
+  'SearchParameter', 'StructureDefinition', 'Questionnaire', 'CapabilityStatement',
+  'CompartmentDefinition', 'OperationDefinition', 'Library', 'ConceptMap',
+  'CodeSystem', 'ValueSet', 'NamingSystem', 'StructureMap',
+];
+check('HAPI\'s non-partitionable list has its twelve names', new Set(HAPI_NON_PARTITIONABLE).size, 12);
+for (const type of HAPI_NON_PARTITIONABLE) {
+  check(`${type} is never on PARTITIONABLE_TYPES`,
+    Object.prototype.hasOwnProperty.call(load(true).context.PARTITIONABLE_TYPES, type), false);
+}
 const yaml = fs.readFileSync(path.join(__dirname, '..', 'module-config', 'simplified-multinode.yaml'), 'utf8').split('\n');
 const start = yaml.indexOf('  aucore:');
 let end = yaml.length;
@@ -591,9 +677,9 @@ const whitelists = yaml.slice(start, end)
   .filter(Boolean)
   .map((m) => m[1].split(',').map((t) => t.trim()).filter(Boolean));
 check('aucore has exactly one resource type whitelist', start >= 0 && whitelists.length === 1, true);
-const expected = (whitelists[0] || []).filter((t) => !NON_PARTITIONABLE_ON_AUCORE.includes(t)).sort();
+const expected = (whitelists[0] || []).filter((t) => !HAPI_NON_PARTITIONABLE.includes(t)).sort();
 const listed = Object.keys(load(true).context.PARTITIONABLE_TYPES).sort();
-check('PARTITIONABLE_TYPES is the aucore whitelist minus its non-partitionable types',
+check('PARTITIONABLE_TYPES is the aucore whitelist minus HAPI\'s non-partitionable types',
   JSON.stringify(listed), JSON.stringify(expected));
 
 // ---------------------------------------------------------------------------
