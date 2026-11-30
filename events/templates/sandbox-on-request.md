@@ -20,7 +20,7 @@ Writable sandboxes for this event are issued **on request** by the Sparked team.
 
 **On request.** Ask in the same direct message conversation to have your sandbox reset (cleared and the starter data reloaded) or for a new backend client secret.
 
-**Dates.** Sandboxes for this event expire {{ sandbox.expires }}; their clients and login users are disabled and their data is deleted then.
+**Dates.** Sandboxes for this event expire {{ sandbox.expires }}; within the hour after, their clients and login users stop working and everything in them is deleted; the Sparked team can still see the deleted versions until it purges them.
 
 **Limits.** Up to {{ sandbox.resource_ceiling }} resources in one sandbox, and at most {{ sandbox.max_live }} sandboxes live at once for the event. Synthetic data only: the Sparked team can see everything in every sandbox.
 <!-- slot: auth -->
