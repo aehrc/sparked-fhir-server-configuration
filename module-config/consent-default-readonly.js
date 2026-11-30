@@ -9,6 +9,15 @@
  * `DEFAULT` read and this consent service supplies the missing half: it rejects
  * writes whose resolved request partition is `DEFAULT`.
  *
+ * A request's partition is not always where its write lands. HAPI FHIR stores
+ * the non-partitionable types (SearchParameter, StructureDefinition,
+ * Questionnaire, StructureMap and the other conformance and terminology types)
+ * only in `DEFAULT`, whatever tenant the URL names, so a DELETE of
+ * `SearchParameter/x` posted to `/fhir/SBX-1/` is a write to `DEFAULT`. A
+ * non-curator write of any type that is not on PARTITIONABLE_TYPES is therefore
+ * treated as a write to `DEFAULT` too, including the write entries inside a
+ * transaction or batch bundle. See ADR 0001, "Non-partitionable types".
+ *
  * Read versus write is decided from the REST operation type, then, for an
  * extended operation, from the operation name against an allowlist, and only
  * then from the HTTP verb. The verb alone is not enough: `$validate` and
@@ -64,6 +73,67 @@ var CURATOR_AUTHORITIES = [
   'ROLE_FHIR_CLIENT_SUPERUSER',
   'FHIR_ACCESS_PARTITION_ALL',
 ];
+
+/**
+ * Resource types that aucore stores in the request's own partition.
+ *
+ * Every other type is treated as non-partitionable: a non-curator write of it
+ * is a write to DEFAULT whatever the request tenant, because that is where
+ * HAPI FHIR puts it (BaseRequestPartitionHelperSvc.NON_PARTITIONABLE_RESOURCE_NAMES,
+ * measured on aucore on 2026-11-30: a tenant DELETE of SearchParameter,
+ * StructureDefinition or Questionnaire is authorised against DEFAULT).
+ *
+ * This is an ALLOWLIST so that it fails closed. A type that is missing from it
+ * costs participants a 403 on their own tenant for that type, which is loud and
+ * shows up in the log line below; a type wrongly on it would let participants
+ * edit DEFAULT. It is the `resource_types.supported.whitelist` of the aucore
+ * persistence module (module-config/simplified-multinode.yaml) minus the
+ * non-partitionable types on that list (StructureDefinition, SearchParameter,
+ * Questionnaire, StructureMap), and scripts/test_consent_default_readonly.js
+ * fails when the two drift apart. Whitelisting a new partitionable type on
+ * aucore means adding it here in the same change.
+ */
+var PARTITIONABLE_TYPES = {
+  AllergyIntolerance: true,
+  Bundle: true,
+  CarePlan: true,
+  CareTeam: true,
+  CommunicationRequest: true,
+  Composition: true,
+  Condition: true,
+  Consent: true,
+  Coverage: true,
+  Device: true,
+  DiagnosticReport: true,
+  DocumentReference: true,
+  Encounter: true,
+  Endpoint: true,
+  Goal: true,
+  HealthcareService: true,
+  Immunization: true,
+  Location: true,
+  Medication: true,
+  MedicationDispense: true,
+  MedicationRequest: true,
+  MedicationStatement: true,
+  Observation: true,
+  Organization: true,
+  Patient: true,
+  Practitioner: true,
+  PractitionerRole: true,
+  Procedure: true,
+  QuestionnaireResponse: true,
+  RelatedPerson: true,
+  ServiceRequest: true,
+  Specimen: true,
+  Task: true,
+};
+
+/** REST operation types whose body is a Bundle of entries, each its own request. */
+var BUNDLE_OPERATIONS = { TRANSACTION: true, BATCH: true };
+
+/** Bundle entry methods that write. GET and HEAD entries are reads. */
+var WRITE_ENTRY_METHODS = { POST: true, PUT: true, PATCH: true, DELETE: true };
 
 /**
  * HTTP verbs that can never modify state. Everything else is treated as a write
@@ -357,6 +427,316 @@ function describePrincipal(theUserSession, theClientSession) {
 }
 
 // ---------------------------------------------------------------------------
+// Non-partitionable types
+//
+// Everything below reads Java objects that GraalJS hands over (smart-post-
+// authorize.js found on aucore that a host Set or List may answer to none of
+// its own methods, #132 and #134), so each read tries several shapes, each on
+// its own, and none of them may throw.
+// ---------------------------------------------------------------------------
+
+/** Read a member by property, then by getter. Null when neither answers. */
+function readMember(theObject, theProperty, theGetter) {
+  if (theObject === null || theObject === undefined) {
+    return null;
+  }
+  try {
+    var value = theObject[theProperty];
+    if (value !== null && value !== undefined && typeof value !== 'function') {
+      return value;
+    }
+  } catch (e) {
+    // Fall through to the getter.
+  }
+  try {
+    if (typeof theObject[theGetter] === 'function') {
+      var got = theObject[theGetter]();
+      if (got !== null && got !== undefined) {
+        return got;
+      }
+    }
+  } catch (e) {
+    // Neither shape answers on this build.
+  }
+  return null;
+}
+
+/** A member as a trimmed string, or null. */
+function readString(theObject, theProperty, theGetter) {
+  var value = readMember(theObject, theProperty, theGetter);
+  if (value === null) {
+    return null;
+  }
+  try {
+    var text = ('' + value).replace(/^\s+/, '').replace(/\s+$/, '');
+    return text.length > 0 ? text : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * The items of a JS array or a Java List or Iterable, as a JS array, or null
+ * when the value answers in none of those shapes. A string never counts.
+ */
+function listItems(theList) {
+  if (theList === null || theList === undefined || typeof theList === 'string') {
+    return null;
+  }
+  if (Array.isArray(theList)) {
+    return theList;
+  }
+  var out;
+  try {
+    if (typeof theList.size === 'function' && typeof theList.get === 'function') {
+      var size = Number(theList.size());
+      if (!isNaN(size)) {
+        out = [];
+        for (var i = 0; i < size; i++) {
+          out.push(theList.get(i));
+        }
+        return out;
+      }
+    }
+  } catch (e) {
+    // Try the next shape.
+  }
+  try {
+    if (typeof theList === 'object') {
+      out = [];
+      for (var item of theList) {
+        out.push(item);
+      }
+      return out;
+    }
+  } catch (e) {
+    // Not iterable here either.
+  }
+  try {
+    if (typeof theList.length === 'number') {
+      out = [];
+      for (var j = 0; j < theList.length; j++) {
+        out.push(theList[j]);
+      }
+      return out;
+    }
+  } catch (e) {
+    // Out of shapes.
+  }
+  return null;
+}
+
+/** A value fit for one log line: no control characters, at most 80 characters. */
+function clean(theValue) {
+  return ('' + theValue).replace(/[\x00-\x1f\x7f]/g, '?').substring(0, 80);
+}
+
+/** True if a type name looks like a FHIR resource type rather than `$op` or `_search`. */
+function isTypeName(theValue) {
+  return typeof theValue === 'string' && /^[A-Z][A-Za-z]{0,63}$/.test(theValue);
+}
+
+/** True if a non-curator write of this type lands in DEFAULT. */
+function isNonPartitionable(theType) {
+  return PARTITIONABLE_TYPES[theType] !== true;
+}
+
+/**
+ * The resource type a typed request targets, or null for a request at the
+ * server base (a transaction, a batch, a system operation).
+ *
+ * `resourceName` is documented on RequestDetailsJson. The URL is the fallback,
+ * taking the segment after the tenant (`/fhir/<TENANT>/<Type>/...`).
+ */
+function resolveResourceName(theRequestDetails) {
+  var name = tryAccessor(theRequestDetails, 'getResourceName')
+    || readString(theRequestDetails, 'resourceName', 'getResourceName');
+  if (name) {
+    return isTypeName(name) ? name : null;
+  }
+  var url = tryAccessor(theRequestDetails, 'getCompleteUrl');
+  if (!url) {
+    return null;
+  }
+  var path = url.split('?')[0];
+  var marker = path.indexOf('/fhir/');
+  if (marker < 0) {
+    return null;
+  }
+  var segment = path.substring(marker + '/fhir/'.length).split('/')[1];
+  return isTypeName(segment) ? segment : null;
+}
+
+/** The resource type a bundle entry's request URL names, or null. */
+function entryUrlType(theUrl) {
+  if (!theUrl) {
+    return null;
+  }
+  var path = ('' + theUrl).split('?')[0];
+  var marker = path.indexOf('/fhir/');
+  if (marker >= 0) {
+    // An absolute URL: skip the tenant segment.
+    var parts = path.substring(marker + '/fhir/'.length).split('/');
+    return isTypeName(parts[1]) ? parts[1] : null;
+  }
+  var first = path.replace(/^\/+/, '').split('/')[0];
+  return isTypeName(first) ? first : null;
+}
+
+/** The resourceType of an entry's resource, from a FHIR JSON object or a HAPI model object. */
+function entryResourceType(theResource) {
+  if (theResource === null || theResource === undefined) {
+    return null;
+  }
+  var type = readString(theResource, 'resourceType', 'fhirType');
+  if (type && type.indexOf('.') >= 0) {
+    // A Java enum's string form can carry its class name.
+    type = type.substring(type.lastIndexOf('.') + 1);
+  }
+  return isTypeName(type) ? type : null;
+}
+
+/**
+ * The request body of a transaction or batch, as a JS array of entries, or
+ * null when this build does not hand the body to the script.
+ *
+ * RequestDetailsJson documents no body member, so this is a probe: a FHIR JSON
+ * string, a parsed JSON object, or a HAPI Bundle, under `resource` or
+ * `getResource()`. When none answers the caller decides from the principal.
+ */
+function readBundleEntries(theRequestDetails) {
+  var body = readMember(theRequestDetails, 'resource', 'getResource');
+  if (body === null) {
+    return null;
+  }
+  try {
+    if (typeof body === 'string') {
+      body = JSON.parse(body);
+    }
+  } catch (e) {
+    return null;
+  }
+  return listItems(readMember(body, 'entry', 'getEntry'));
+}
+
+/**
+ * The first write entry of a bundle whose target is non-partitionable, as
+ * `{ method, type }`, or null when every write entry stays in the request's
+ * partition. An entry whose type cannot be read counts as non-partitionable,
+ * so an unreadable entry fails closed.
+ */
+function nonPartitionableEntry(theEntries) {
+  for (var i = 0; i < theEntries.length; i++) {
+    var entry = theEntries[i];
+    var request = readMember(entry, 'request', 'getRequest');
+    var method = readString(request, 'method', 'getMethod');
+    method = method ? method.substring(method.lastIndexOf('.') + 1).toUpperCase() : null;
+    if (method !== null && WRITE_ENTRY_METHODS[method] !== true) {
+      continue;
+    }
+    var urlType = entryUrlType(readString(request, 'url', 'getUrl'));
+    var resourceType = entryResourceType(readMember(entry, 'resource', 'getResource'));
+    if (urlType === null && resourceType === null) {
+      return { method: method || 'unknown', type: 'unknown' };
+    }
+    if (urlType !== null && isNonPartitionable(urlType)) {
+      return { method: method || 'unknown', type: urlType };
+    }
+    if (resourceType !== null && isNonPartitionable(resourceType)) {
+      return { method: method || 'unknown', type: resourceType };
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether the principal's partition list includes DEFAULT: true, false, or
+ * null when the authorities cannot be read on this build.
+ *
+ * Read from UserSessionDetails `authorities` (GrantedAuthority: `permission`
+ * and `argument`); the argument of FHIR_ACCESS_PARTITION_NAME is a comma
+ * separated partition list such as `SBX-1,DEFAULT`.
+ */
+function holdsDefault(theUserSession) {
+  if (!theUserSession) {
+    return null;
+  }
+  var authorities = listItems(readMember(theUserSession, 'authorities', 'getAuthorities'));
+  if (authorities === null) {
+    return null;
+  }
+  for (var i = 0; i < authorities.length; i++) {
+    var permission = readString(authorities[i], 'permission', 'getPermission');
+    if (permission !== 'FHIR_ACCESS_PARTITION_NAME') {
+      continue;
+    }
+    var argument = readString(authorities[i], 'argument', 'getArgument');
+    if (argument === null) {
+      // A partition grant whose argument will not read: assume the worst.
+      return true;
+    }
+    var partitions = argument.split(',');
+    for (var j = 0; j < partitions.length; j++) {
+      if (partitions[j].replace(/^\s+/, '').replace(/\s+$/, '') === PROTECTED_PARTITION) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Why a non-curator write sent to a partition other than DEFAULT lands in
+ * DEFAULT, as a phrase for the log line, or null when it stays in the
+ * request's partition.
+ *
+ * A typed request is decided by its type. A transaction or batch is decided by
+ * its write entries when the script can read them. When it cannot, the bundle
+ * is refused if the principal can reach DEFAULT at all, because then nothing
+ * else stops a DEFAULT entry; a principal without DEFAULT is allowed, because
+ * Smile CDR's own partition check refuses its DEFAULT entries (measured on
+ * aucore on 2026-11-30); and a principal whose authorities will not read is
+ * allowed with a warning, the same fail-open the unresolved partition takes.
+ */
+function nonPartitionableReason(theRequestDetails, theUserSession, thePartition, thePrincipal) {
+  var op = tryAccessor(theRequestDetails, 'getRestOperationType');
+  var normalised = op ? normaliseOperationType(op) : null;
+  var tenant = clean(thePartition === null ? 'unresolved' : thePartition);
+
+  if (normalised !== null && BUNDLE_OPERATIONS[normalised] === true) {
+    var kind = normalised.toLowerCase();
+    var entries = readBundleEntries(theRequestDetails);
+    if (entries !== null) {
+      var hit = nonPartitionableEntry(entries);
+      return hit === null ? null
+        : kind + ' entry ' + clean(hit.method) + ' ' + clean(hit.type)
+          + ' is not partitionable (request tenant ' + tenant + ')';
+    }
+    var reach = holdsDefault(theUserSession);
+    if (reach === true) {
+      return kind + ' entries could not be read and the principal holds '
+        + PROTECTED_PARTITION + ' (request tenant ' + tenant + ')';
+    }
+    if (reach === false) {
+      logLine('info', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
+        + ': entries could not be read; allowed, the principal does not hold '
+        + PROTECTED_PARTITION);
+      return null;
+    }
+    logLine('warn', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
+      + ': neither the entries nor the principal\'s partitions could be read, '
+      + 'allowing request. Non-partitionable entries are not protected on this build.');
+    return null;
+  }
+
+  var type = resolveResourceName(theRequestDetails);
+  if (type !== null && isNonPartitionable(type)) {
+    return clean(type) + ' is not partitionable (request tenant ' + tenant + ')';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Callbacks
 // ---------------------------------------------------------------------------
 
@@ -385,6 +765,32 @@ function consentStartOperation(theRequestDetails, theUserSession, theContextServ
     logLine('warn', TAG + ' evaluation failed, allowing request: ' + e);
     theContextServices.authorized();
     return;
+  }
+
+  // A write that the request names a tenant for can still land in DEFAULT:
+  // see PARTITIONABLE_TYPES. Decided before the unresolved-partition fail-open,
+  // because the type alone settles where these writes go.
+  if (write && !curator && partition !== PROTECTED_PARTITION) {
+    var reason = null;
+    var principal = describePrincipal(theUserSession, theClientSession);
+    try {
+      reason = nonPartitionableReason(theRequestDetails, theUserSession, partition, principal);
+    } catch (e) {
+      logLine('warn', TAG + ' non-partitionable check failed, continuing: ' + e);
+      reason = null;
+    }
+    if (reason !== null) {
+      var nonPartitionable = TAG + ' write to ' + PROTECTED_PARTITION + ' by '
+        + principal + ': ' + reason;
+      if (!ENFORCE) {
+        logLine('info', nonPartitionable + ' WOULD BE REJECTED (observe mode)');
+        theContextServices.authorized();
+        return;
+      }
+      logLine('info', nonPartitionable + ', rejected');
+      theContextServices.reject();
+      return;
+    }
   }
 
   if (partition === null) {

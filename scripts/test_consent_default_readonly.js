@@ -348,6 +348,240 @@ check('$expunge against a tenant partition other than DEFAULT is not this script
   'authorized');
 
 // ---------------------------------------------------------------------------
+// Non-partitionable types
+//
+// HAPI FHIR stores SearchParameter, StructureDefinition, Questionnaire and the
+// other conformance types only in DEFAULT, whatever tenant the URL names.
+// Measured on aucore on 2026-11-30 from sandbox tenants: a tenant DELETE of
+// SearchParameter/<id> is authorised against DEFAULT, so a principal granted
+// <TENANT>,DEFAULT could delete DEFAULT's SearchParameters through its tenant
+// base if the script only looked at the request tenant.
+// ---------------------------------------------------------------------------
+
+console.log('--- non-partitionable types ---');
+
+/** A GrantedAuthority as a FHIR-JSON-like JS object. */
+function jsAuthority(permission, argument) {
+  return argument === undefined ? { permission } : { permission, argument };
+}
+
+/** A GrantedAuthority as a Java bean: getters only, no properties. */
+function javaAuthority(permission, argument) {
+  return { getPermission: () => permission, getArgument: () => (argument === undefined ? null : argument) };
+}
+
+/** A java.util.List: size() and get(i) only, never JS array members. */
+function javaList(items) {
+  return { size: () => items.length, get: (i) => items[i] };
+}
+
+/** A sandbox participant: the permissions sparked-sandbox grants, on <partitions>. */
+function sandboxParticipant(partitions, shape) {
+  const names = ['ROLE_FHIR_CLIENT', 'FHIR_ALL_READ', 'FHIR_ALL_WRITE', 'FHIR_ALL_DELETE',
+    'FHIR_TRANSACTION', 'FHIR_ACCESS_PARTITION_NAME'];
+  const session = userSession('sbx-client', names);
+  const make = shape === 'java' ? javaAuthority : jsAuthority;
+  const authorities = names.map((n) => (n === 'FHIR_ACCESS_PARTITION_NAME' ? make(n, partitions) : make(n)));
+  if (shape === 'java') {
+    session.getAuthorities = () => javaList(authorities);
+  } else {
+    session.authorities = authorities;
+  }
+  return session;
+}
+
+const tenantOnly = sandboxParticipant('SBX-1');
+const tenantAndDefault = sandboxParticipant('SBX-1,DEFAULT');
+const tenantAndDefaultJava = sandboxParticipant('SBX-1, DEFAULT', 'java');
+const tenantOnlyJava = sandboxParticipant('SBX-1', 'java');
+
+/** A typed request on the SBX-1 tenant base. */
+function tenantRequest(op, verb, type, extra) {
+  return requestDetails(Object.assign({ getTenantId: 'SBX-1', getRestOperationType: op, getRequestType: verb, getResourceName: type }, extra || {}));
+}
+
+/** A transaction or batch request at the SBX-1 base whose body the script can read. */
+function bundleRequest(op, body) {
+  const mock = requestDetails({ getTenantId: 'SBX-1', getRestOperationType: op, getRequestType: 'POST' });
+  if (body !== undefined) {
+    mock.getResource = () => body;
+  }
+  return mock;
+}
+
+function jsBundle(type, entries) {
+  return { resourceType: 'Bundle', type, entry: entries.map(([method, url, resource]) => {
+    const e = { request: { method, url } };
+    if (resource) { e.resource = { resourceType: resource }; }
+    return e;
+  }) };
+}
+
+/** A HAPI Bundle as a Java object: getters only, List entries, enum methods. */
+function javaBundle(entries) {
+  return { getEntry: () => javaList(entries.map(([method, url, resource]) => ({
+    getRequest: () => ({ getMethod: () => ({ toString: () => method }), getUrl: () => url }),
+    getResource: () => (resource ? { fhirType: () => resource } : null),
+  }))) };
+}
+
+for (const type of ['SearchParameter', 'StructureDefinition', 'Questionnaire']) {
+  check(`tenant principal DELETE of ${type} through a tenant base is rejected`,
+    decide(load(true), tenantRequest('DELETE', 'DELETE', type), tenantAndDefault, clientSession('sbx-client')),
+    'rejected');
+  check(`tenant principal DELETE of ${type} in a transaction is rejected`,
+    decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['DELETE', `${type}/x`]])), tenantAndDefault, null),
+    'rejected');
+  check(`tenant principal DELETE of ${type} in a batch is rejected`,
+    decide(load(true), bundleRequest('BATCH', jsBundle('batch', [['DELETE', `${type}/x`]])), tenantAndDefault, null),
+    'rejected');
+  check(`curator DELETE of ${type} through a tenant base is allowed`,
+    decide(load(true), tenantRequest('DELETE', 'DELETE', type), superuser, null),
+    'authorized');
+  check(`curator DELETE of ${type} in a transaction is allowed`,
+    decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['DELETE', `${type}/x`]])), partitionAdmin, null),
+    'authorized');
+}
+
+check('the rule holds for a principal without DEFAULT too (Smile would refuse it anyway)',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'SearchParameter'), tenantOnly, null),
+  'rejected');
+
+const typedRefusal = load(true);
+decide(typedRefusal, tenantRequest('DELETE', 'DELETE', 'SearchParameter'), tenantAndDefault, clientSession('sbx-client'));
+check('a refusal of this kind writes exactly one log line', typedRefusal.logs.length, 1);
+checkLog('the log line names the type and the request tenant', typedRefusal.logs,
+  'write to DEFAULT by sbx-client via sbx-client: SearchParameter is not partitionable (request tenant SBX-1), rejected', true);
+
+const bundleRefusal = load(true);
+decide(bundleRefusal, bundleRequest('TRANSACTION', jsBundle('transaction', [['POST', 'Patient', 'Patient'], ['DELETE', 'StructureDefinition/x']])), tenantAndDefault, null);
+check('a bundle refusal writes exactly one log line', bundleRefusal.logs.length, 1);
+checkLog('the bundle log line names the entry', bundleRefusal.logs, 'transaction entry DELETE StructureDefinition is not partitionable', true);
+
+check('PUT of Questionnaire through a tenant base is rejected',
+  decide(load(true), tenantRequest('UPDATE', 'PUT', 'Questionnaire'), tenantAndDefault, null), 'rejected');
+check('POST create of SearchParameter through a tenant base is rejected',
+  decide(load(true), tenantRequest('CREATE', 'POST', 'SearchParameter'), tenantAndDefault, null), 'rejected');
+check('PATCH of StructureDefinition through a tenant base is rejected',
+  decide(load(true), tenantRequest('PATCH', 'PATCH', 'StructureDefinition'), tenantAndDefault, null), 'rejected');
+check('conditional DELETE of SearchParameter through a tenant base is rejected',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'SearchParameter', { getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1/SearchParameter?url=x' }), tenantAndDefault, null), 'rejected');
+check('$meta-add on a SearchParameter through a tenant base is rejected',
+  decide(load(true), tenantRequest('META_ADD', 'POST', 'SearchParameter', { getOperation: '$meta-add' }), tenantAndDefault, null), 'rejected');
+check('$expunge on StructureDefinition through a tenant base is rejected',
+  decide(load(true), tenantRequest('EXTENDED_OPERATION_TYPE', 'POST', 'StructureDefinition', { getOperation: '$expunge' }), tenantAndDefault, null), 'rejected');
+check('a type missing from the allowlist (StructureMap) is treated as non-partitionable',
+  decide(load(true), tenantRequest('CREATE', 'POST', 'StructureMap'), tenantAndDefault, null), 'rejected');
+check('a type the server does not serve (Binary) is treated as non-partitionable',
+  decide(load(true), tenantRequest('CREATE', 'POST', 'Binary'), tenantAndDefault, null), 'rejected');
+check('the type falls back to the URL segment after the tenant',
+  decide(load(true), requestDetails({ getRestOperationType: 'DELETE', getRequestType: 'DELETE', getCompleteUrl: 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1/SearchParameter/x' }), tenantAndDefault, null),
+  'rejected');
+check('the type is read from the resourceName property when there is no getter',
+  decide(load(true), Object.assign(requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'DELETE', getRequestType: 'DELETE' }), { resourceName: 'Questionnaire' }), tenantAndDefault, null),
+  'rejected');
+check('a non-partitionable write is rejected even when the partition does not resolve',
+  decide(load(true), requestDetails({ getRestOperationType: 'DELETE', getRequestType: 'DELETE', getResourceName: 'SearchParameter' }), tenantAndDefault, null),
+  'rejected');
+
+check('tenant principal writing Patient in its tenant is allowed',
+  decide(load(true), tenantRequest('CREATE', 'POST', 'Patient'), tenantAndDefault, null), 'authorized');
+check('tenant principal deleting Observation in its tenant is allowed',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'Observation'), tenantAndDefault, null), 'authorized');
+check('POST $validate of a Questionnaire through a tenant base is allowed (a read)',
+  decide(load(true), tenantRequest('VALIDATE', 'POST', 'Questionnaire', { getOperation: '$validate' }), tenantAndDefault, null), 'authorized');
+check('a transaction of partitionable writes in the tenant is allowed',
+  decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['POST', 'Patient', 'Patient'], ['PUT', 'Observation/o1', 'Observation'], ['DELETE', 'Encounter?identifier=x']])), tenantAndDefault, null),
+  'authorized');
+check('a GET entry for SearchParameter in a batch is a read and allowed',
+  decide(load(true), bundleRequest('BATCH', jsBundle('batch', [['GET', 'SearchParameter?url=x'], ['POST', 'Patient', 'Patient']])), tenantAndDefault, null),
+  'authorized');
+check('a write entry whose type cannot be read fails closed',
+  decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['POST', '$process', null]])), tenantAndDefault, null),
+  'rejected');
+check('an entry whose url and resource disagree is judged by either',
+  decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['PUT', 'Patient/x', 'SearchParameter']])), tenantAndDefault, null),
+  'rejected');
+check('an absolute entry url is read past the tenant',
+  decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['DELETE', 'https://smile.sparked-fhir.com/aucore/fhir/SBX-1/SearchParameter/x']])), tenantAndDefault, null),
+  'rejected');
+check('a bundle body handed over as a JSON string is read',
+  decide(load(true), bundleRequest('TRANSACTION', JSON.stringify(jsBundle('transaction', [['DELETE', 'Questionnaire/x']]))), tenantAndDefault, null),
+  'rejected');
+check('a HAPI Bundle (Java getters, List entries) is read',
+  decide(load(true), bundleRequest('TRANSACTION', javaBundle([['POST', 'Patient', 'Patient'], ['DELETE', 'SearchParameter/x', null]])), tenantAndDefault, null),
+  'rejected');
+check('a HAPI Bundle of partitionable writes is allowed',
+  decide(load(true), bundleRequest('BATCH', javaBundle([['POST', 'Patient', 'Patient'], ['PUT', 'Condition/c', 'Condition']])), tenantAndDefault, null),
+  'authorized');
+
+// The body is not documented on RequestDetailsJson, so the bundle may arrive
+// unreadable. Then the principal's partition list decides.
+check('unreadable bundle from a principal holding DEFAULT is rejected',
+  decide(load(true), bundleRequest('TRANSACTION'), tenantAndDefault, null), 'rejected');
+check('unreadable bundle from a principal holding DEFAULT (Java authorities) is rejected',
+  decide(load(true), bundleRequest('BATCH'), tenantAndDefaultJava, null), 'rejected');
+const unreadableLacks = load(true);
+check('unreadable bundle from a principal without DEFAULT is allowed (Smile refuses DEFAULT entries)',
+  decide(unreadableLacks, bundleRequest('TRANSACTION'), tenantOnlyJava, null), 'authorized');
+checkLog('that allowance is logged so the live check can see the body was unreadable', unreadableLacks.logs, 'entries could not be read; allowed', true);
+const unreadableUnknown = load(true);
+check('unreadable bundle and unreadable authorities fail open',
+  decide(unreadableUnknown, bundleRequest('TRANSACTION'), participant, null), 'authorized');
+checkLog('that fail-open warns', unreadableUnknown.logs, 'neither the entries nor the principal\'s partitions could be read', true);
+check('a partition grant whose argument will not read counts as holding DEFAULT',
+  decide(load(true), bundleRequest('TRANSACTION'), Object.assign(userSession('odd', []), { authorities: [{ permission: 'FHIR_ACCESS_PARTITION_NAME' }] }), null),
+  'rejected');
+check('a body accessor that throws falls back to the principal',
+  decide(load(true), Object.assign(bundleRequest('TRANSACTION'), { getResource: () => { throw new Error('no body'); } }), tenantAndDefault, null),
+  'rejected');
+
+check('tenant principal reading SearchParameter is allowed by the script',
+  decide(load(true), tenantRequest('SEARCH_TYPE', 'GET', 'SearchParameter'), tenantAndDefault, null), 'authorized');
+check('tenant principal reading StructureDefinition by id is allowed by the script',
+  decide(load(true), tenantRequest('READ', 'GET', 'StructureDefinition'), tenantOnly, null), 'authorized');
+
+check('a request with no resource type (system $expunge at a tenant base) is unchanged',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRestOperationType: 'EXTENDED_OPERATION_SERVER', getOperation: '$expunge', getRequestType: 'POST' }), tenantAndDefault, null),
+  'authorized');
+check('a typeless POST at a tenant base with no operation type is unchanged',
+  decide(load(true), requestDetails({ getTenantId: 'SBX-1', getRequestType: 'POST' }), tenantAndDefault, null),
+  'authorized');
+check('a typeless write to DEFAULT is still rejected by the DEFAULT rule',
+  decide(load(true), requestDetails({ getTenantId: 'DEFAULT', getRestOperationType: 'TRANSACTION', getRequestType: 'POST' }), tenantAndDefault, null),
+  'rejected');
+
+const dflt = load(true);
+decide(dflt, requestDetails({ getTenantId: 'DEFAULT', getRestOperationType: 'DELETE', getRequestType: 'DELETE', getResourceName: 'SearchParameter' }), tenantAndDefault, null);
+check('a non-partitionable write sent to DEFAULT itself logs one line, the existing one', dflt.logs.length, 1);
+checkLog('and it is the existing DEFAULT line', dflt.logs, 'write to DEFAULT by sbx-client rejected', true);
+
+const observedNp = load(false);
+check('observe mode allows a non-partitionable tenant write',
+  decide(observedNp, tenantRequest('DELETE', 'DELETE', 'SearchParameter'), tenantAndDefault, null), 'authorized');
+checkLog('observe mode logs it as would be rejected', observedNp.logs, 'SearchParameter is not partitionable (request tenant SBX-1) WOULD BE REJECTED', true);
+
+// The allowlist must track the aucore whitelist. A type whitelisted there and
+// missing here would 403 every participant write of it on their own tenant; a
+// conformance type wrongly listed here would reopen DEFAULT.
+const NON_PARTITIONABLE_ON_AUCORE = ['StructureDefinition', 'SearchParameter', 'Questionnaire', 'StructureMap'];
+const yaml = fs.readFileSync(path.join(__dirname, '..', 'module-config', 'simplified-multinode.yaml'), 'utf8').split('\n');
+const start = yaml.indexOf('  aucore:');
+let end = yaml.length;
+for (let i = start + 1; i < yaml.length; i++) {
+  if (/^  [A-Za-z]/.test(yaml[i])) { end = i; break; }
+}
+const whitelists = yaml.slice(start, end)
+  .map((line) => /^\s*resource_types\.supported\.whitelist:\s*"([^"]*)"/.exec(line))
+  .filter(Boolean)
+  .map((m) => m[1].split(',').map((t) => t.trim()).filter(Boolean));
+check('aucore has exactly one resource type whitelist', start >= 0 && whitelists.length === 1, true);
+const expected = (whitelists[0] || []).filter((t) => !NON_PARTITIONABLE_ON_AUCORE.includes(t)).sort();
+const listed = Object.keys(load(true).context.PARTITIONABLE_TYPES).sort();
+check('PARTITIONABLE_TYPES is the aucore whitelist minus its non-partitionable types',
+  JSON.stringify(listed), JSON.stringify(expected));
+
+// ---------------------------------------------------------------------------
 // Observe mode
 // ---------------------------------------------------------------------------
 
