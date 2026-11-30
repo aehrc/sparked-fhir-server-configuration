@@ -216,6 +216,33 @@ def scopes_to_authorities(scopes: List[str], tenant: str = DEFAULT_PARTITION) ->
     return authorities
 
 
+PARTITION_PERMISSION = "FHIR_ACCESS_PARTITION_NAME"
+
+
+def merge_authorities(existing: List[Dict], new: List[Dict]) -> List[Dict]:
+    """Merge computed authorities into a client's existing ones for --update-existing.
+
+    Other permissions are kept and missing ones added. Partition grants are
+    REPLACED, not appended: a client registered on DEFAULT and later updated
+    with --tenant X would otherwise hold X and DEFAULT as two
+    FHIR_ACCESS_PARTITION_NAME authorities, the one shape for which Smile CDR
+    lets a non-partitionable write through a tenant base reach DEFAULT (see
+    docs/consent-service-rollout.md, "Non-partitionable types").
+    """
+    new_partitions = [a for a in new if a.get("permission") == PARTITION_PERMISSION]
+    merged = [
+        a for a in existing
+        if not (new_partitions and a.get("permission") == PARTITION_PERMISSION)
+    ]
+    keys = {(a.get("permission"), a.get("argument")) for a in merged}
+    for auth in new:
+        key = (auth.get("permission"), auth.get("argument"))
+        if key not in keys:
+            merged.append(auth)
+            keys.add(key)
+    return merged
+
+
 def default_write_refusal(client_type: str, scopes: List[str], tenant: str) -> Optional[str]:
     """Return a refusal reason if this registration would grant DEFAULT write.
 
@@ -536,8 +563,13 @@ class SmartClientRegistrar:
                 error_message=str(e),
             )
 
-    def _update_existing_client(self, client_id: str) -> RegistrationResult:
-        """Fetch an existing client, add permissions based on its scopes, and PUT it back."""
+    def _update_existing_client(self, client_id: str, tenant: Optional[str] = None) -> RegistrationResult:
+        """Fetch an existing client, add permissions based on its scopes, and PUT it back.
+
+        tenant is the client's effective tenant (a bulk file's per-client
+        "tenant" key), defaulting to the registrar-level --tenant.
+        """
+        tenant = tenant or self.tenant
         existing = self.get_client(client_id) if not self.dry_run else None
 
         if not self.dry_run and existing is None:
@@ -569,22 +601,20 @@ class SmartClientRegistrar:
 
         # Compute authorities from scopes (only for backend service clients)
         if is_backend:
-            new_authorities = scopes_to_authorities(scopes, tenant=self.tenant)
+            new_authorities = scopes_to_authorities(scopes, tenant=tenant)
         else:
             # For SMART App Launch clients, just ensure partition access is set
             new_authorities = [
-                {"permission": "FHIR_ACCESS_PARTITION_NAME", "argument": self.tenant},
+                {"permission": "FHIR_ACCESS_PARTITION_NAME", "argument": tenant},
             ]
 
-        # Merge: keep existing permissions, add missing ones
-        existing_perms_list = existing.get("permissions", [])
-        existing_perm_keys = {(a.get("permission"), a.get("argument")) for a in existing_perms_list}
-        for auth in new_authorities:
-            key = (auth.get("permission"), auth.get("argument"))
-            if key not in existing_perm_keys:
-                existing_perms_list.append(auth)
-
-        existing["permissions"] = existing_perms_list
+        old_partitions = sorted(
+            str(a.get("argument")) for a in existing.get("permissions") or []
+            if a.get("permission") == PARTITION_PERMISSION
+        )
+        if old_partitions and old_partitions != [tenant]:
+            print(f"  Replacing partition grant(s) {old_partitions} with [{tenant!r}]")
+        existing["permissions"] = merge_authorities(existing.get("permissions") or [], new_authorities)
 
         # The admin API masks secrets on read, returning {"secret": "***"}. PUTting
         # that straight back sets the client's secret to the literal string "***"
@@ -600,7 +630,7 @@ class SmartClientRegistrar:
                     client_name=existing.get("clientName", client_id),
                     client_type="backend-service" if is_backend else "smart-app-launch",
                     success=False,
-                    tenant=self.tenant,
+                    tenant=tenant,
                     error_message=(
                         "the admin API masks this client's secret, so updating it in place "
                         "would overwrite the secret with '***'. Re-run with --client-secret "
@@ -616,8 +646,8 @@ class SmartClientRegistrar:
 
         return self.update_client(client_id, existing)
 
-    def register_client(self, payload: Dict) -> RegistrationResult:
-        """Register a single OIDC client."""
+    def register_client(self, payload: Dict, tenant: Optional[str] = None) -> RegistrationResult:
+        """Register a single OIDC client. tenant is passed on to --update-existing."""
         client_id = payload.get("clientId", "unknown")
         client_name = payload.get("clientName", client_id)
         client_type = "backend-service" if "CLIENT_CREDENTIALS" in payload.get("allowedGrantTypes", []) else "smart-app-launch"
@@ -636,7 +666,7 @@ class SmartClientRegistrar:
 
         if self.check_client_exists(client_id):
             if self.update_existing:
-                return self._update_existing_client(client_id)
+                return self._update_existing_client(client_id, tenant)
             elif self.skip_existing:
                 print(f"  [SKIP] Client already exists: {client_id}")
                 return RegistrationResult(
@@ -720,7 +750,7 @@ class SmartClientRegistrar:
                 success=False,
                 error_message=f"Unknown client type: {client_type}",
             )
-        result = self.register_client(payload)
+        result = self.register_client(payload, tenant=effective_tenant)
         result.tenant = effective_tenant
         return result
 
@@ -990,7 +1020,10 @@ def main():
     parser.add_argument("--no-skip-existing", dest="skip_existing", action="store_false",
                         help="Fail if client already exists")
     parser.add_argument("--update-existing", action="store_true", default=False,
-                        help="Update existing clients with permissions and partition access")
+                        help="Update existing clients with permissions and partition access. "
+                             "The client's partition grant is REPLACED by --tenant (or the bulk "
+                             "file's per-client tenant), not added to, so pass the tenant the "
+                             "client should end up on.")
 
     # Output options
     parser.add_argument("--summary-file", default=None,
