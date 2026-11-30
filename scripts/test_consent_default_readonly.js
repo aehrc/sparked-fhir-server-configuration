@@ -375,13 +375,16 @@ function javaList(items) {
   return { size: () => items.length, get: (i) => items[i] };
 }
 
-/** A sandbox participant: the permissions sparked-sandbox grants, on <partitions>. */
-function sandboxParticipant(partitions, shape) {
-  const names = ['ROLE_FHIR_CLIENT', 'FHIR_ALL_READ', 'FHIR_ALL_WRITE', 'FHIR_ALL_DELETE',
-    'FHIR_TRANSACTION', 'FHIR_ACCESS_PARTITION_NAME'];
-  const session = userSession('sbx-client', names);
+/**
+ * A sandbox participant: the permissions sparked-sandbox grants, with one
+ * FHIR_ACCESS_PARTITION_NAME authority for each argument in `partitionArgs`.
+ */
+function sandboxParticipant(partitionArgs, shape) {
+  const names = ['ROLE_FHIR_CLIENT', 'FHIR_ALL_READ', 'FHIR_ALL_WRITE', 'FHIR_ALL_DELETE', 'FHIR_TRANSACTION'];
+  const session = userSession('sbx-client', names.concat(['FHIR_ACCESS_PARTITION_NAME']));
   const make = shape === 'java' ? javaAuthority : jsAuthority;
-  const authorities = names.map((n) => (n === 'FHIR_ACCESS_PARTITION_NAME' ? make(n, partitions) : make(n)));
+  const authorities = names.map((n) => make(n))
+    .concat(partitionArgs.map((a) => make('FHIR_ACCESS_PARTITION_NAME', a)));
   if (shape === 'java') {
     session.getAuthorities = () => javaList(authorities);
   } else {
@@ -390,10 +393,14 @@ function sandboxParticipant(partitions, shape) {
   return session;
 }
 
-const tenantOnly = sandboxParticipant('SBX-1');
-const tenantAndDefault = sandboxParticipant('SBX-1,DEFAULT');
-const tenantAndDefaultJava = sandboxParticipant('SBX-1, DEFAULT', 'java');
-const tenantOnlyJava = sandboxParticipant('SBX-1', 'java');
+// Smile CDR 2026.05.R01 grants non-partitionable types only to a DEFAULT
+// authority of its own (two authorities, or DEFAULT alone); DEFAULT inside a
+// list (`SBX-1,DEFAULT`, the shape sparked-sandbox grants) is refused them.
+const tenantOnly = sandboxParticipant(['SBX-1']);
+const tenantAndDefault = sandboxParticipant(['SBX-1', 'DEFAULT']);
+const tenantAndDefaultJava = sandboxParticipant(['SBX-1', ' DEFAULT '], 'java');
+const tenantOnlyJava = sandboxParticipant(['SBX-1'], 'java');
+const defaultInList = sandboxParticipant(['SBX-1,DEFAULT']);
 
 /** A typed request on the SBX-1 tenant base. */
 function tenantRequest(op, verb, type, extra) {
@@ -517,13 +524,21 @@ check('a HAPI Bundle of partitionable writes is allowed',
 
 // The body is not documented on RequestDetailsJson, so the bundle may arrive
 // unreadable. Then the principal's partition list decides.
-check('unreadable bundle from a principal holding DEFAULT is rejected',
+check('unreadable bundle from a principal holding DEFAULT outright is rejected',
   decide(load(true), bundleRequest('TRANSACTION'), tenantAndDefault, null), 'rejected');
-check('unreadable bundle from a principal holding DEFAULT (Java authorities) is rejected',
+check('unreadable bundle from a principal holding DEFAULT outright (Java authorities) is rejected',
   decide(load(true), bundleRequest('BATCH'), tenantAndDefaultJava, null), 'rejected');
+check('unreadable bundle from a principal holding DEFAULT alone is rejected',
+  decide(load(true), bundleRequest('TRANSACTION'), sandboxParticipant(['DEFAULT']), null), 'rejected');
 const unreadableLacks = load(true);
 check('unreadable bundle from a principal without DEFAULT is allowed (Smile refuses DEFAULT entries)',
   decide(unreadableLacks, bundleRequest('TRANSACTION'), tenantOnlyJava, null), 'authorized');
+check('unreadable bundle from a principal with DEFAULT only inside a list is allowed (Smile refuses its non-partitionable entries)',
+  decide(load(true), bundleRequest('TRANSACTION'), defaultInList, null), 'authorized');
+check('a readable bundle from a principal with DEFAULT inside a list is still judged by its entries',
+  decide(load(true), bundleRequest('TRANSACTION', jsBundle('transaction', [['DELETE', 'SearchParameter/x']])), defaultInList, null), 'rejected');
+check('a typed non-partitionable write from a principal with DEFAULT inside a list is still rejected',
+  decide(load(true), tenantRequest('DELETE', 'DELETE', 'SearchParameter'), defaultInList, null), 'rejected');
 checkLog('that allowance is logged so the live check can see the body was unreadable', unreadableLacks.logs, 'entries could not be read; allowed', true);
 const unreadableUnknown = load(true);
 check('unreadable bundle and unreadable authorities fail open',

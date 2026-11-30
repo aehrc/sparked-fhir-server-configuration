@@ -650,12 +650,20 @@ function nonPartitionableEntry(theEntries) {
 }
 
 /**
- * Whether the principal's partition list includes DEFAULT: true, false, or
- * null when the authorities cannot be read on this build.
+ * Whether the principal holds DEFAULT as a partition grant of its own: true,
+ * false, or null when the authorities cannot be read on this build.
  *
  * Read from UserSessionDetails `authorities` (GrantedAuthority: `permission`
- * and `argument`); the argument of FHIR_ACCESS_PARTITION_NAME is a comma
- * separated partition list such as `SBX-1,DEFAULT`.
+ * and `argument`). Only a FHIR_ACCESS_PARTITION_NAME whose whole argument is
+ * `DEFAULT` counts. Measured on Smile CDR 2026.05.R01 (aucore's version, local
+ * container, 2026-11-30): a principal holding `DEFAULT` inside a list
+ * (`SBX-1,DEFAULT`, `DEFAULT,SBX-1`, `SBX-1, DEFAULT`) reads and writes
+ * DEFAULT's partitionable types but is refused every non-partitionable type,
+ * even a GET of DEFAULT/SearchParameter, by Smile's own partition check; a
+ * principal holding `SBX-1` and `DEFAULT` as two authorities, or `DEFAULT`
+ * alone, is not refused, and with the script before this change deleted a
+ * DEFAULT SearchParameter through the SBX-1 base, directly and as a
+ * transaction entry. An argument that will not read counts as DEFAULT.
  */
 function holdsDefault(theUserSession) {
   if (!theUserSession) {
@@ -671,15 +679,8 @@ function holdsDefault(theUserSession) {
       continue;
     }
     var argument = readString(authorities[i], 'argument', 'getArgument');
-    if (argument === null) {
-      // A partition grant whose argument will not read: assume the worst.
+    if (argument === null || argument === PROTECTED_PARTITION) {
       return true;
-    }
-    var partitions = argument.split(',');
-    for (var j = 0; j < partitions.length; j++) {
-      if (partitions[j].replace(/^\s+/, '').replace(/\s+$/, '') === PROTECTED_PARTITION) {
-        return true;
-      }
     }
   }
   return false;
@@ -691,12 +692,17 @@ function holdsDefault(theUserSession) {
  * request's partition.
  *
  * A typed request is decided by its type. A transaction or batch is decided by
- * its write entries when the script can read them. When it cannot, the bundle
- * is refused if the principal can reach DEFAULT at all, because then nothing
- * else stops a DEFAULT entry; a principal without DEFAULT is allowed, because
- * Smile CDR's own partition check refuses its DEFAULT entries (measured on
- * aucore on 2026-11-30); and a principal whose authorities will not read is
- * allowed with a warning, the same fail-open the unresolved partition takes.
+ * its write entries when the script can read them. Smile CDR 2026.05.R01 does
+ * not hand the body to the script (measured locally on 2026-11-30: no
+ * `resource` or `getResource` on RequestDetailsJson for a transaction or a
+ * batch), so in practice the principal decides. A principal holding DEFAULT
+ * as a grant of its own (see holdsDefault) has its bundles refused, because
+ * then nothing else stops a non-partitionable entry. Any other principal's
+ * bundles are allowed, because Smile's own partition check refuses their
+ * non-partitionable entries (measured on aucore on 2026-11-30 for a tenant-only
+ * grant, and locally for a `<TENANT>,DEFAULT` list). A principal whose
+ * authorities will not read is allowed with a warning, the same fail-open the
+ * unresolved partition takes.
  */
 function nonPartitionableReason(theRequestDetails, theUserSession, thePartition, thePrincipal) {
   var op = tryAccessor(theRequestDetails, 'getRestOperationType');
@@ -714,13 +720,13 @@ function nonPartitionableReason(theRequestDetails, theUserSession, thePartition,
     }
     var reach = holdsDefault(theUserSession);
     if (reach === true) {
-      return kind + ' entries could not be read and the principal holds '
-        + PROTECTED_PARTITION + ' (request tenant ' + tenant + ')';
+      return kind + ' entries could not be read and the principal holds a '
+        + PROTECTED_PARTITION + ' grant of its own (request tenant ' + tenant + ')';
     }
     if (reach === false) {
       logLine('info', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
-        + ': entries could not be read; allowed, the principal does not hold '
-        + PROTECTED_PARTITION);
+        + ': entries could not be read; allowed, the principal holds no '
+        + PROTECTED_PARTITION + ' grant of its own');
       return null;
     }
     logLine('warn', TAG + ' ' + kind + ' by ' + thePrincipal + ' on ' + tenant
