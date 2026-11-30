@@ -319,12 +319,14 @@ partition:
 | The same `DELETE` as an entry of a transaction posted to the tenant base | the same `403` |
 | `GET` of `SearchParameter` or `StructureDefinition` | the same `403` |
 
-The `403` is Smile authorising the delete against `DEFAULT`. A principal that
-holds `<TENANT>,DEFAULT`, which ADR 0001 point 3 prescribes and the sandbox
-service grants with `grant_default_read`, passes that check, and this script
-saw the request tenant `SBX-<id>`, not `DEFAULT`, and allowed it. The
-participant could then delete `DEFAULT`'s `SearchParameter`s and profiles,
-which are the global registry request validation runs against.
+The `403` is Smile authorising the delete against `DEFAULT`. This script saw
+the request tenant `SBX-<id>`, not `DEFAULT`, and allowed the request, so a
+principal that passes Smile's check could delete `DEFAULT`'s
+`SearchParameter`s and profiles, which are the global registry request
+validation runs against. Which principals pass it was measured locally (below):
+one holding `DEFAULT` as a partition grant of its own does, and deleted a
+`DEFAULT` `SearchParameter` through a tenant base; one holding `DEFAULT` inside
+a list (`<TENANT>,DEFAULT`) does not.
 
 ### The rule
 
@@ -353,28 +355,75 @@ the URL segment after the tenant.
 A transaction or batch posted to the tenant base carries no type of its own,
 and its write entries do not reach the consent service one by one: HAPI's
 `BaseTransactionProcessor` calls the DAOs directly for write entries, so
-`consentStartOperation` runs once, for the outer `TRANSACTION` or `BATCH`
-request. The entries have to be read from the body, and `RequestDetailsJson`
-documents no body member. The script therefore probes for one (`resource` or
-`getResource()`, as a JSON string, a JSON object or a HAPI `Bundle`) and:
+`consentStartOperation` runs once, for the outer request (a batch is reported
+as `TRANSACTION` too). The entries would have to be read from the body, and
+`RequestDetailsJson` documents no body member. The script probes for one
+(`resource` or `getResource()`, as a JSON string, a JSON object or a HAPI
+`Bundle`) and, when it reads, refuses the bundle if any write entry (`POST`,
+`PUT`, `PATCH`, `DELETE`) targets a non-partitionable type by its request URL or
+its resource, or if an entry's type cannot be read. `GET` entries are reads.
 
-- **Entries readable**: refuses the bundle if any write entry (`POST`, `PUT`,
-  `PATCH`, `DELETE`) targets a non-partitionable type by its request URL or its
-  resource, or if an entry's type cannot be read at all. `GET` entries are reads.
-- **Entries unreadable, principal holds `DEFAULT`**: refuses the bundle, because
-  then nothing else stops a `DEFAULT` entry. The principal's partitions come from
-  the user session's `authorities` (`FHIR_ACCESS_PARTITION_NAME` and its
-  argument), read in the same several shapes as the rest of the script.
-- **Entries unreadable, principal does not hold `DEFAULT`**: allows the bundle
-  with an info line (`entries could not be read; allowed`), because Smile's own
-  partition check refuses its `DEFAULT` entries, as measured above.
-- **Neither readable**: allows the bundle with a warning, the same fail-open the
+On Smile CDR 2026.05.R01 the body is not there (measured below), so the
+principal decides:
+
+- **The principal holds `DEFAULT` as a grant of its own** (a
+  `FHIR_ACCESS_PARTITION_NAME` whose whole argument is `DEFAULT`, beside its
+  tenant grant or alone): its bundles are refused, because then nothing else
+  stops a non-partitionable entry.
+- **Any other principal**, including one holding `DEFAULT` inside a list such as
+  `SBX-1,DEFAULT`: its bundles are allowed with an info line (`entries could not
+  be read; allowed`), because Smile's own partition check refuses its
+  non-partitionable entries.
+- **Authorities unreadable**: allowed with a warning, the same fail-open the
   script takes when it cannot resolve the partition.
 
-The consequence to know before flipping `grant_default_read`: if the live build
-does not hand the body to the script, a participant holding `DEFAULT` cannot
-post any transaction or batch to its own tenant. The post-deploy check below
-establishes which case the build is in.
+### Measured on a local Smile CDR 2026.05.R01
+
+On 2026-11-30, `docker.smilecdr.com/smilecdr:2026.05.R01` (aucore's version)
+with its default configuration plus `partitioning.enabled`, `REQUEST_TENANT`,
+`URL_BASED` and this script on `fhir_endpoint`; partition `SBX-1`; users with
+`ROLE_FHIR_CLIENT`, `FHIR_ALL_READ`, `FHIR_ALL_WRITE`, `FHIR_ALL_DELETE`,
+`FHIR_TRANSACTION` and the partition grants below; a `SearchParameter` created
+in `DEFAULT` by `ADMIN`.
+
+With the script **before** this change:
+
+| Principal's partition grant | `DELETE SBX-1/SearchParameter/<id>` | same as a transaction entry | `GET DEFAULT/SearchParameter/<id>` |
+| --- | --- | --- | --- |
+| `SBX-1` | 403 Smile partition check | 403 Smile | 403 Smile |
+| `SBX-1,DEFAULT` (one authority; also `DEFAULT,SBX-1`, `SBX-1, DEFAULT`) | 403 Smile | 403 Smile | 403 Smile |
+| `SBX-1` and `DEFAULT` (two authorities) | **200, deleted from DEFAULT** | **204, deleted** | 200 |
+| `DEFAULT` alone | not run | not run | 200 |
+
+A `DEFAULT` inside a list reads and writes `DEFAULT`'s partitionable types
+(`GET DEFAULT/Patient` 200) but never its non-partitionable ones. So the hole
+is open to a principal holding `DEFAULT` as an authority of its own, and closed
+by Smile for the list shape that `sparked-sandbox` grants with
+`grant_default_read` (`SBX-<id>,DEFAULT`). The consequence for that switch: with
+the list shape, a participant gains no `SearchParameter`, `StructureDefinition`
+or `Questionnaire` read through it either.
+
+With the script **after** this change (requests through the `SBX-1` base):
+
+| Principal's partition grant | `DELETE SearchParameter/<id>` | transaction or batch `DELETE` entry | `PUT Questionnaire/q1` | `POST Patient` | transaction `POST Patient` | `GET SearchParameter/<id>` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SBX-1` | 403 script | 403 Smile (batch: 200, entry 403) | 403 script | 201 | 200 | 403 Smile |
+| `SBX-1,DEFAULT` | 403 script | 403 Smile (batch: 200, entry 403) | 403 script | 201 | 200 | 403 Smile |
+| `SBX-1` and `DEFAULT` | 403 script | 403 script | 403 script | 201 | **403 script** | 200 |
+| `DEFAULT` alone | 403 script | 403 script | 403 script | 403 Smile | 403 script | 200 |
+| `ADMIN` (curator) | | 204 for a missing id | | | | |
+
+The same matrix on `docker.smilecdr.com/smilecdr:2026.11.R01` (the latest
+release) gives the same answers for `SBX-1`, `SBX-1,DEFAULT` and the two
+authorities, and that build does not hand the body to the script either.
+
+The `DEFAULT` `SearchParameter` survived every request. The bold cell is the
+cost: a principal holding `DEFAULT` as an authority of its own cannot post any
+transaction or batch to its tenant, because the script cannot tell its
+entries apart. No principal provisioned from this repo or by `sparked-sandbox`
+has that shape today; `platypus-demo-patient` holds `PLATYPUS,DEFAULT`, and the
+Platypus app's form-return and care-team transactions to `PLATYPUS` keep
+working.
 
 Since the script answers before the DAO, a non-curator `POST` or `PUT` of a
 non-partitionable type through a tenant base now answers `403` (`Rejected by
@@ -385,29 +434,29 @@ Each refusal of this kind logs one line:
 
 ```text
 [consent-default-readonly] write to DEFAULT by <principal>: SearchParameter is not partitionable (request tenant SBX-<id>), rejected
-[consent-default-readonly] write to DEFAULT by <principal>: transaction entry DELETE StructureDefinition is not partitionable (request tenant SBX-<id>), rejected
+[consent-default-readonly] write to DEFAULT by <principal>: transaction entries could not be read and the principal holds a DEFAULT grant of its own (request tenant SBX-<id>), rejected
 ```
 
 ### Live check after the roll
 
-From a sandbox tenant token **without** `DEFAULT` (`grant_default_read: false`):
+The local measurements say what the build does; this confirms aucore agrees.
+From a sandbox tenant token (`SBX-<id>`, `grant_default_read: false`):
 
 - `DELETE /aucore/fhir/SBX-<id>/SearchParameter/<non-existent id>` answers
-  `403`. Expect the script's `Rejected by consent service` and its log line,
-  since the consent service runs before the DAO's partition check; Smile's
-  partition message instead means the order differs on this build, and is still
-  a refusal.
+  `403` with the script's `Rejected by consent service` and its log line (the
+  consent service runs before the DAO's partition check, which answered on
+  2026-11-30).
 - `POST /aucore/fhir/SBX-<id>/Patient` answers `201`.
 - A transaction of one `Patient` entry to the tenant base answers `200`, and the
-  log shows either nothing (entries readable) or the `entries could not be read;
-  allowed` line. That line means a principal holding `DEFAULT` will not be able
-  to post bundles to its tenant.
+  log shows `entries could not be read; allowed`.
 - No `neither the entries nor the principal's partitions could be read` warning.
 - Anonymous `GET /aucore/fhir/DEFAULT/metadata` answers `200`, and a smoke search
   such as `GET /aucore/fhir/DEFAULT/Patient?_count=1` answers `200`.
 
-Once `grant_default_read` is on, the same `DELETE` answers `403` with the
-script's message and log line, and `DEFAULT`'s `SearchParameter` count is
+Once `grant_default_read` is on (`SBX-<id>,DEFAULT`): the same `DELETE` answers
+the script's `403`; a transaction `DELETE` entry for a `SearchParameter`
+answers Smile's `403 ... on the requested partition`; a tenant transaction of a
+`Patient` still answers `200`; and `DEFAULT`'s `SearchParameter` count is
 unchanged.
 
 ## Rollback
