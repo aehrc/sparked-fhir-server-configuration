@@ -99,12 +99,21 @@ mappedFiles:
         "installMode": "STORE_AND_INSTALL",
         "fetchDependencies": false
       }
-  package-hl7-terminology-7.3.0.json:
+  package-hl7-terminology-7.5.0.json:
     path: /home/smile/smilecdr/classes/config_seeding
     data: |
       {
         "name": "hl7.terminology.r4",
-        "version": "7.3.0",
+        "version": "7.5.0",
+        "installMode": "STORE_AND_INSTALL",
+        "fetchDependencies": false
+      }
+  package-hl7-extensions-5.4.1.json:
+    path: /home/smile/smilecdr/classes/config_seeding
+    data: |
+      {
+        "name": "hl7.fhir.uv.extensions.r4",
+        "version": "5.4.1",
         "installMode": "STORE_AND_INSTALL",
         "fetchDependencies": false
       }

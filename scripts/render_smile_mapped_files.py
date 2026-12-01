@@ -44,7 +44,8 @@ MAPPED_FILES = [
     ("package-aucore-3.0.0-ballot1.json", "module-config/packages/package-aucore-3.0.0-ballot1.json", SEEDING),
     ("package-au-base-7.0.0-preview1.json", "module-config/packages/package-au-base-7.0.0-preview1.json", SEEDING),
     ("package-aucore-3.0.0-preview1.json", "module-config/packages/package-aucore-3.0.0-preview1.json", SEEDING),
-    ("package-hl7-terminology-7.3.0.json", "module-config/packages/package-hl7-terminology-7.3.0.json", SEEDING),
+    ("package-hl7-terminology-7.5.0.json", "module-config/packages/package-hl7-terminology-7.5.0.json", SEEDING),
+    ("package-hl7-extensions-5.4.1.json", "module-config/packages/package-hl7-extensions-5.4.1.json", SEEDING),
     ("package-smart-app-launch-2.2.0.json", "module-config/packages/package-smart-app-launch-2.2.0.json", SEEDING),
     # SMART post-authorize callback (post_authorize_script.file on smart_auth).
     ("smart-post-authorize.js", "module-config/smart-post-authorize.js", SEEDING),
