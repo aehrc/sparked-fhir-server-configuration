@@ -86,7 +86,16 @@ module "smile_cdr_dependencies" {
   # Secret ARNs as --set overrides; see local.helm_chart_values_set_overrides.
   helm_chart_values_set_overrides = local.helm_chart_values_set_overrides
 
-  s3_read_buckets = [var.s3_bucket_name]
+  # What the IRSA role may read (GetObject and ListBucket on each whole bucket):
+  # only the customerlib bucket the copyFiles init container fetches from (see
+  # customerlib-bucket.tf). var.s3_bucket_name, the shared bucket where the jars
+  # used to live, stays readable until the pod has restarted on the new
+  # bucket; the follow-up step removes it.
+  # aws_s3_bucket.customerlib.bucket, not the local name: the grant then waits
+  # for the create, so if the name were already taken by someone else the apply
+  # stops at BucketAlreadyExists and never grants a bucket this account does
+  # not own.
+  s3_read_buckets = [aws_s3_bucket.customerlib.bucket, var.s3_bucket_name]
 
   ################################################################################
   # RDS Configuration
@@ -310,19 +319,21 @@ locals {
   }
 }
 
-# module-config/simplified-multinode.yaml names the generator jar bucket as a
-# literal (Argo CD cannot template it); var.s3_bucket_name is what the IRSA role
-# may read and where the jars below are uploaded. Warn when the two part.
+# module-config/simplified-multinode.yaml names the customerlib bucket as a
+# literal (Argo CD cannot template it); aws_s3_bucket.customerlib is the bucket
+# the IRSA role may read and where the jars below are uploaded. Warn when the
+# two part, for every node, enabled or not, so that re-enabling one cannot
+# point it at a bucket Smile has no access to.
 check "smile_jar_bucket_matches_values" {
   assert {
     condition = alltrue(flatten([
       for node in values(yamldecode(file("../module-config/simplified-multinode.yaml")).cdrNodes) : [
         for copy in values(try(node.copyFiles, {})) : [
-          for src in try(copy.sources, []) : try(src.bucket, var.s3_bucket_name) == var.s3_bucket_name
+          for src in try(copy.sources, []) : try(src.bucket, null) == local.customerlib_bucket_name
         ]
       ]
     ]))
-    error_message = "module-config/simplified-multinode.yaml names a copyFiles bucket other than var.s3_bucket_name."
+    error_message = "module-config/simplified-multinode.yaml names a copyFiles bucket other than ${local.customerlib_bucket_name} (aws_s3_bucket.customerlib)."
   }
 }
 
@@ -337,7 +348,32 @@ check "smile_jar_bucket_matches_values" {
 # file that is actually committed. A fileset() over module-config/lib would make adding a version a
 # one-file commit, but it would also defeat that check, so versions are enumerated instead.
 #
-# 1.0.0 is retained: the hl7au node still names it, disabled though that node is.
+# Keys keep the smile/ prefix they had in the shared bucket, so a node's copyFiles path is unchanged
+# by the move and only its bucket differs.
+#
+# 1.0.0 is retained: the hl7au node still names it, disabled though that node is. The ereq node's
+# 0.1.0-alpha predates these resources and is not committed; it is copied into the bucket once by
+# hand (see the pull request that introduced customerlib-bucket.tf).
+resource "aws_s3_object" "customerlib_aups_generator_1_0_0" {
+  bucket = aws_s3_bucket.customerlib.id
+  key    = "smile/hapi-aups-generator-1.0.0.jar"
+  source = "../module-config/lib/hapi-aups-generator-1.0.0.jar"
+  etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.0.jar")
+  tags   = local.tags
+}
+
+# Current aucore release.
+resource "aws_s3_object" "customerlib_aups_generator_1_0_2" {
+  bucket = aws_s3_bucket.customerlib.id
+  key    = "smile/hapi-aups-generator-1.0.2.jar"
+  source = "../module-config/lib/hapi-aups-generator-1.0.2.jar"
+  etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.2.jar")
+  tags   = local.tags
+}
+
+# The same two jars in the state bucket, where the running pod fetched them from. They stay until
+# the pod has restarted on the customerlib bucket, so a restart before that still finds its jar;
+# the follow-up step deletes them together with the state bucket read grant.
 resource "aws_s3_object" "aups_generator" {
   bucket = var.s3_bucket_name
   key    = "smile/hapi-aups-generator-1.0.0.jar"
@@ -346,10 +382,6 @@ resource "aws_s3_object" "aups_generator" {
   tags   = local.tags
 }
 
-# Current aucore release. 1.0.1, which aucore ran until now, was uploaded out of band and never
-# recorded here, so terraform believed 1.0.0 was the deployed artifact while the node ran a jar
-# terraform had never seen. It stays in the bucket unmanaged as the rollback target; drop it once
-# 1.0.2 is confirmed on the node.
 resource "aws_s3_object" "aups_generator_1_0_2" {
   bucket = var.s3_bucket_name
   key    = "smile/hapi-aups-generator-1.0.2.jar"
