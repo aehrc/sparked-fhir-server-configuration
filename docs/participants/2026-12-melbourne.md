@@ -2,7 +2,7 @@
 
 <!-- Generated from events/2026-12-melbourne.yaml by scripts/render_event.py. Do not edit by hand: change the manifest or events/templates/, then re-render. -->
 
-_Facts in this guide were last checked on Sat 21 Nov 2026._
+_Facts in this guide were last checked on Wed 2 Dec 2026._
 
 This guide covers the services the Sparked program runs for the event: the Sparked FHIR server, the hosted Inferno test kits and the terminology servers, and writable sandboxes if they go ahead. For the agenda, tracks and venue, see the [event page](https://confluence.hl7.org/pages/viewpage.action?pageId=494872196).
 
@@ -48,16 +48,16 @@ The Sparked server's `DEFAULT` partition is read-only for participants. Reads, s
 
 ## Version map
 
-The Sparked FHIR server carries the latest AU ballots (AU Core 3.0.0-ballot1, AU Base 7.0.0-ballot1), and the HL7 AU reference server carries the current trial-use release (AU Core 2.0.0). Neither changes for this event. Build to AU Core 2.0.0? Use fhir.hl7.org.au or a local validator. Trying the ballot? Use Sparked.
+The Sparked FHIR server carries the latest AU pre-releases (AU Core 3.0.0-preview1, AU Base 7.0.0-preview1), which a version-less profile canonical resolves to, alongside the previous ballots; the HL7 AU reference server carries the current trial-use release (AU Core 2.0.0). Neither changes for this event. Build to AU Core 2.0.0? Use fhir.hl7.org.au or a local validator. Trying the preview? Use Sparked, and pin a version with profile=<canonical>|<version> when it matters.
 
 | IG | Sparked FHIR Server (aucore) | HL7 AU reference FHIR server |
 |---|---|---|
-| AU Core | **3.0.0-ballot1** (ballot, used when no version is given)<br>**2.1.0-draft** (draft) Older draft, still loaded.<br>not loaded: 2.0.0 | **2.0.0** (trial-use, used when no version is given)<br>not loaded: 3.0.0-ballot1 |
-| AU Base | **7.0.0-ballot1** (ballot, used when no version is given)<br>**6.1.1-draft** (draft) Older draft, still loaded.<br>not loaded: 6.0.0 | not checked |
+| AU Core | **3.0.0-preview1** (preview, used when no version is given)<br>**3.0.0-ballot1** (ballot) Previous ballot, still loaded.<br>**2.1.0-draft** (draft) Older draft, still loaded.<br>not loaded: 2.0.0 | **2.0.0** (trial-use, used when no version is given)<br>not loaded: 3.0.0-ballot1 |
+| AU Base | **7.0.0-preview1** (preview, used when no version is given)<br>**7.0.0-ballot1** (ballot) Previous ballot, still loaded.<br>**6.1.1-draft** (draft) Older draft, still loaded.<br>not loaded: 6.0.0 | not checked |
 | AU Patient Summary | **1.0.0** (trial-use) | **1.0.0** (trial-use) |
 | International Patient Summary | **2.0.1** (trial-use) | not checked |
 
-Server holdings last checked: Sparked FHIR Server (aucore) Sat 21 Nov 2026; HL7 AU reference FHIR server Sat 21 Nov 2026.
+Server holdings last checked: Sparked FHIR Server (aucore) Wed 2 Dec 2026; HL7 AU reference FHIR server Sat 21 Nov 2026.
 
 ### Validating against a specific version
 
@@ -67,14 +67,16 @@ Add the profile, with its version, to `$validate`. Without `profile` the Sparked
 curl -s -X POST \
   -H 'Content-Type: application/fhir+json' \
   --data @my-patient.json \
-  'https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient/$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|3.0.0-ballot1'
+  'https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient/$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|3.0.0-preview1'
 ```
 
 Profiles to use on each server for this event:
 
 - Sparked FHIR Server (aucore):
+  - AU Core 3.0.0-preview1: `http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|3.0.0-preview1`
   - AU Core 3.0.0-ballot1: `http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|3.0.0-ballot1`
   - AU Core 2.1.0-draft: `http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient|2.1.0-draft`
+  - AU Base 7.0.0-preview1: `http://hl7.org.au/fhir/StructureDefinition/au-patient|7.0.0-preview1`
   - AU Base 7.0.0-ballot1: `http://hl7.org.au/fhir/StructureDefinition/au-patient|7.0.0-ballot1`
   - AU Base 6.1.1-draft: `http://hl7.org.au/fhir/StructureDefinition/au-patient|6.1.1-draft`
   - AU Patient Summary 1.0.0: `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient|1.0.0`
