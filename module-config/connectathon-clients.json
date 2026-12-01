@@ -66,13 +66,6 @@
       "redirectUris": []
     },
     {
-      "clientId": "connectathon-backend-02",
-      "clientName": "Connectathon Backend Service 02",
-      "clientType": "backend-service",
-      "scopes": ["system/*.*"],
-      "redirectUris": []
-    },
-    {
       "clientId": "techentrro-ps-app",
       "clientName": "Techentrro",
       "clientType": "smart-app-launch",

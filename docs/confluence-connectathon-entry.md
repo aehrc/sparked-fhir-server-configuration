@@ -190,7 +190,6 @@ These clients were handed out at earlier events. For the December 2026 event, cl
 | `connectathon-app-01` through `connectathon-app-06` | SMART App Launch (read-only) | `launch/patient patient/*.read openid fhirUser offline_access` |
 | `connectathon-app-07`, `connectathon-app-08` | SMART App Launch (read-only: the write scope is still registered, but `DEFAULT` refuses writes) | `launch/patient patient/*.read patient/*.write openid fhirUser offline_access` |
 | `connectathon-backend-01` | Backend Service (read-only) | `system/*.read` |
-| `connectathon-backend-02` | Backend Service (read-only since 2026-07-15) | `system/*.*` |
 
 Pre-configured SMART App Launch clients support these redirect URIs:
 - `http://localhost:3000/callback`
