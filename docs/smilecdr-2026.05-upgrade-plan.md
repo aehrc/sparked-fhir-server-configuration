@@ -1,5 +1,11 @@
 # Smile CDR 2026.05 upgrade plan
 
+> **Planning the next upgrade from this document?** Read
+> [ADR 0003](adr/0003-database-partition-mode-on-aucore.md) first. Since 1 Dec 2026
+> aucore's FHIR database (`aucore_dbpm`) runs in Database Partition Mode, and the
+> target version's schema migration must be confirmed to handle that schema and
+> rehearsed on a restored copy before it runs on aucore.
+
 Upgrade the Sparked FHIR server from Smile CDR `2025.11.R02` (Helm chart `7.1.0`) to
 `2026.05.R01` (Helm chart `9.0.2`), with a verifiable, two-phase rollout and rollback
 paths at each step.
