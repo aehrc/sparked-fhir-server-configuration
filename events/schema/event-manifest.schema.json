@@ -355,7 +355,7 @@
         "version": { "type": "string", "minLength": 1 },
         "status": {
           "description": "Publication status of this IG version.",
-          "enum": ["trial-use", "normative", "ballot", "draft", "release"]
+          "enum": ["trial-use", "normative", "ballot", "preview", "draft", "release"]
         },
         "profile_example": {
           "description": "One profile canonical (without |version) from this IG, used to show the $validate parameter.",

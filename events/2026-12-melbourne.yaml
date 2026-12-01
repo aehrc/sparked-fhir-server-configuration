@@ -37,8 +37,9 @@ freeze:
     - "Inferno (inferno.hl7.org.au): no new release; the test kits stay at the versions in the Inferno section of the participant guide"
     - "Sparked development terminology server (tx.dev.hl7.org.au): the nightly content preload is paused"
 
-# What each server serves for this event. Sparked serves what it serves today
-# (the latest ballots); the HL7 AU reference server serves the stable releases.
+# What each server serves for this event. Sparked serves the latest pre-releases
+# (AU Core 3.0.0-preview1, AU Base 7.0.0-preview1, loaded 2 Dec 2026); the HL7 AU
+# reference server serves the stable releases.
 # Checked live on the last_checked date: StructureDefinition?url= searches and
 # $validate?profile=<canonical>|<version> on Sparked; StructureDefinition
 # searches on fhir.hl7.org.au.
@@ -59,10 +60,16 @@ servers:
     igs:
       - title: AU Core
         package: hl7.fhir.au.core
+        version: 3.0.0-preview1
+        status: preview
+        profile_example: http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient
+        unversioned_default: true
+      - title: AU Core
+        package: hl7.fhir.au.core
         version: 3.0.0-ballot1
         status: ballot
         profile_example: http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient
-        unversioned_default: true
+        note: Previous ballot, still loaded.
       - title: AU Core
         package: hl7.fhir.au.core
         version: 2.1.0-draft
@@ -71,10 +78,16 @@ servers:
         note: Older draft, still loaded.
       - title: AU Base
         package: hl7.fhir.au.base
+        version: 7.0.0-preview1
+        status: preview
+        profile_example: http://hl7.org.au/fhir/StructureDefinition/au-patient
+        unversioned_default: true
+      - title: AU Base
+        package: hl7.fhir.au.base
         version: 7.0.0-ballot1
         status: ballot
         profile_example: http://hl7.org.au/fhir/StructureDefinition/au-patient
-        unversioned_default: true
+        note: Previous ballot, still loaded.
       - title: AU Base
         package: hl7.fhir.au.base
         version: 6.1.1-draft
@@ -94,7 +107,7 @@ servers:
     not_served:
       - AU Core 2.0.0
       - AU Base 6.0.0
-    last_checked: "2026-11-21"
+    last_checked: "2026-12-02"
 
   - id: hl7au-reference
     name: HL7 AU reference FHIR server
@@ -131,11 +144,13 @@ not_on_sparked:
     last_checked: "2026-11-21"
 
 version_policy: >-
-  The Sparked FHIR server carries the latest AU ballots (AU Core 3.0.0-ballot1,
-  AU Base 7.0.0-ballot1), and the HL7 AU reference server carries the current
-  trial-use release (AU Core 2.0.0). Neither changes for this event. Build to
-  AU Core 2.0.0? Use fhir.hl7.org.au or a local validator. Trying the ballot?
-  Use Sparked.
+  The Sparked FHIR server carries the latest AU pre-releases (AU Core
+  3.0.0-preview1, AU Base 7.0.0-preview1), which a version-less profile
+  canonical resolves to, alongside the previous ballots; the HL7 AU reference
+  server carries the current trial-use release (AU Core 2.0.0). Neither changes
+  for this event. Build to AU Core 2.0.0? Use fhir.hl7.org.au or a local
+  validator. Trying the preview? Use Sparked, and pin a version with
+  profile=<canonical>|<version> when it matters.
 
 terminology:
   - name: Sparked development terminology server
