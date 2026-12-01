@@ -56,7 +56,7 @@ cdrNodes:
           # Base and AU Core ballots, so on a fresh node they have to be present
           # before those install. Order is significant here and is preserved on
           # subsequent version bumps, which replace in place.
-          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.3.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json"
+          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.3.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-au-base-6.1.1-draft.json classpath:/config_seeding/package-aucore-2.1.0-draft.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json"
           # Pulled from the live aucore node (2026-07-20) to eliminate seed drift.
           # Adds CarePlan/Goal/CareTeam (patient Care Plan viewer support) and the
           # DiagnosticReport/DocumentReference/MedicationDispense/Endpoint/Bundle
@@ -178,7 +178,12 @@ cdrNodes:
           # search_parameter_seeding.enable_patterns: ""
           ig_support.ips.generation_strategy_class: "au.org.hl7.fhir.ps.strategy.AupsGenerationStrategy"
           db.driver: POSTGRES_9_4
-          db.url: jdbc:postgresql://#{env['AUCORE_DB_URL']}:#{env['AUCORE_DB_PORT']}/#{env['AUCORE_DB_DATABASE']}?sslmode=require
+          # Database Partition Mode: partition id is part of every key. Must
+          # only ever point at a database that was created in this mode; the
+          # server does NOT refuse a mismatch (rehearsal, 1 Dec 2026). Change
+          # this key and the database name in db.url together, both ways.
+          database_partition_mode.enabled: true
+          db.url: jdbc:postgresql://#{env['AUCORE_DB_URL']}:#{env['AUCORE_DB_PORT']}/aucore_dbpm?sslmode=require
           db.password: "#{env['AUCORE_DB_PASS']}"
           db.username: "#{env['AUCORE_DB_USER']}"
       fhir_endpoint:
