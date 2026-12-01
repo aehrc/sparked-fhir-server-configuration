@@ -122,6 +122,7 @@ var PARTITIONABLE_TYPES = {
   Practitioner: true,
   PractitionerRole: true,
   Procedure: true,
+  Provenance: true,
   QuestionnaireResponse: true,
   RelatedPerson: true,
   ServiceRequest: true,
