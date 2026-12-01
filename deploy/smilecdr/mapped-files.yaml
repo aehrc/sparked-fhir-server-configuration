@@ -108,15 +108,6 @@ mappedFiles:
         "installMode": "STORE_AND_INSTALL",
         "fetchDependencies": false
       }
-  package-hl7-extensions-5.4.1.json:
-    path: /home/smile/smilecdr/classes/config_seeding
-    data: |
-      {
-        "name": "hl7.fhir.uv.extensions.r4",
-        "version": "5.4.1",
-        "installMode": "STORE_AND_INSTALL",
-        "fetchDependencies": false
-      }
   package-smart-app-launch-2.2.0.json:
     path: /home/smile/smilecdr/classes/config_seeding
     data: |
