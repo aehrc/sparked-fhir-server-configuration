@@ -76,6 +76,11 @@ module "smile_cdr_dependencies" {
       location = trimprefix(f.path, "/home/smile/smilecdr/")
       data     = f.data
     }
+    {
+      name     = "package-au-base-7.0.0-preview1.json"
+      location = "classes/config_seeding"
+      data     = file("../module-config/packages/package-au-base-7.0.0-preview1.json")
+    },
   ]
 
   # users.json is mounted via the chart's `secrets.usersConfig` block in
