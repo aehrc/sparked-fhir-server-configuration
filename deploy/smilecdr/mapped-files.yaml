@@ -90,6 +90,15 @@ mappedFiles:
         "installMode": "STORE_AND_INSTALL",
         "fetchDependencies": false
       }
+  package-aucore-3.0.0-preview1.json:
+    path: /home/smile/smilecdr/classes/config_seeding
+    data: |
+      {
+        "name": "hl7.fhir.au.core",
+        "version": "3.0.0-preview1",
+        "installMode": "STORE_AND_INSTALL",
+        "fetchDependencies": false
+      }
   package-hl7-terminology-7.3.0.json:
     path: /home/smile/smilecdr/classes/config_seeding
     data: |
