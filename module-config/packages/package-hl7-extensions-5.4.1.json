@@ -1,6 +1,6 @@
 {
-  "name": "hl7.terminology.r4",
-  "version": "7.3.0",
+  "name": "hl7.fhir.uv.extensions.r4",
+  "version": "5.4.1",
   "installMode": "STORE_AND_INSTALL",
   "fetchDependencies": false
 }
