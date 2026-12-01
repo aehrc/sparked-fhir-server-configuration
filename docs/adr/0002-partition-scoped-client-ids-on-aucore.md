@@ -1,6 +1,7 @@
 # ADR 0002: Client-assigned ids are unique per partition on aucore (a hand-edited index)
 
-- **Status**: Accepted, applied 2026-12-01 09:02 AEDT on aucore. Decided by Kyle Pettigrew on 1 Dec 2026 ("Apply now", over a snapshot rehearsal first), after the risks below were put to him by two sessions.
+- **Status**: Superseded by [ADR 0003](0003-database-partition-mode-on-aucore.md) on 2026-12-01. aucore moved to a Database Partition Mode database (`aucore_dbpm`) at 13:24 AEDT that day and the database `aucore` that carried this index was dropped at about 17:55 AEDT, so nothing below applies to a live database; it is kept as history.
+- **Previous status**: Accepted, applied 2026-12-01 09:02 AEDT on aucore. Decided by Kyle Pettigrew on 1 Dec 2026 ("Apply now", over a snapshot rehearsal first), after the risks below were put to him by two sessions.
 - **Technical scope**: the `aucore` node's FHIR database (Aurora PostgreSQL 16.13, cluster `smile-smilecluster-sparkey`, database `aucore`), Smile CDR 2026.05.R01 (HAPI FHIR 8.10.0). Other nodes are unchanged.
 
 ## Context
