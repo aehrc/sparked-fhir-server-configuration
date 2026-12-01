@@ -239,7 +239,7 @@ AWS (EKS + Aurora) with issue-driven configuration automation. Everything that
 ties it to the Sparked program's infrastructure is externalized, so you can
 stand up your own instance:
 
-- All AWS-specific values are variables: `s3_bucket_name`, `cdr_regcred_secret_arn`,
+- All AWS-specific values are variables: `cdr_regcred_secret_arn`,
   `smilecdr_iam_role_name` (see `terraform/terraform.tfvars.example`), the state
   backend bucket (`terraform/backend.hcl.example`), and `AWS_ACCOUNT_ID` /
   `AWS_OIDC_ROLE_ARN` / `ECR_PULL_ROLE_ARN` as GitHub repository variables. None are committed.

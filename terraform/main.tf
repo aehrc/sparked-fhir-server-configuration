@@ -88,14 +88,12 @@ module "smile_cdr_dependencies" {
 
   # What the IRSA role may read (GetObject and ListBucket on each whole bucket):
   # only the customerlib bucket the copyFiles init container fetches from (see
-  # customerlib-bucket.tf). var.s3_bucket_name, the shared bucket where the jars
-  # used to live, stays readable until the pod has restarted on the new
-  # bucket; the follow-up step removes it.
-  # aws_s3_bucket.customerlib.bucket, not the local name: the grant then waits
-  # for the create, so if the name were already taken by someone else the apply
-  # stops at BucketAlreadyExists and never grants a bucket this account does
-  # not own.
-  s3_read_buckets = [aws_s3_bucket.customerlib.bucket, var.s3_bucket_name]
+  # customerlib-bucket.tf). Never a bucket that holds anything else: the grant
+  # is bucket-wide, so it would cover whatever else that bucket holds. It names
+  # aws_s3_bucket.customerlib.bucket, not the local name, so the grant waits for
+  # the create: if the name were already taken by someone else, the apply stops
+  # at BucketAlreadyExists and never grants a bucket this account does not own.
+  s3_read_buckets = [aws_s3_bucket.customerlib.bucket]
 
   ################################################################################
   # RDS Configuration
@@ -365,25 +363,6 @@ resource "aws_s3_object" "customerlib_aups_generator_1_0_0" {
 # Current aucore release.
 resource "aws_s3_object" "customerlib_aups_generator_1_0_2" {
   bucket = aws_s3_bucket.customerlib.id
-  key    = "smile/hapi-aups-generator-1.0.2.jar"
-  source = "../module-config/lib/hapi-aups-generator-1.0.2.jar"
-  etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.2.jar")
-  tags   = local.tags
-}
-
-# The same two jars in the state bucket, where the running pod fetched them from. They stay until
-# the pod has restarted on the customerlib bucket, so a restart before that still finds its jar;
-# the follow-up step deletes them together with the state bucket read grant.
-resource "aws_s3_object" "aups_generator" {
-  bucket = var.s3_bucket_name
-  key    = "smile/hapi-aups-generator-1.0.0.jar"
-  source = "../module-config/lib/hapi-aups-generator-1.0.0.jar"
-  etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.0.jar")
-  tags   = local.tags
-}
-
-resource "aws_s3_object" "aups_generator_1_0_2" {
-  bucket = var.s3_bucket_name
   key    = "smile/hapi-aups-generator-1.0.2.jar"
   source = "../module-config/lib/hapi-aups-generator-1.0.2.jar"
   etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.2.jar")
