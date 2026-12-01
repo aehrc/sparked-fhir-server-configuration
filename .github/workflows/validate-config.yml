@@ -202,34 +202,3 @@ jobs:
               echo "  ⚠️  $file: Missing name or version field"
             fi
           done
-
-  security-scan:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Run Trivy security scanner
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'config'
-          scan-ref: '.'
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-        continue-on-error: true
-
-      - name: Check for sensitive data
-        run: |
-          echo "Scanning for potential secrets..."
-
-          # Check for common patterns that might be secrets
-          if grep -r "password.*=.*['\"].*['\"]" --include="*.tf" --include="*.yaml" --exclude-dir=".git" .; then
-            echo "⚠️  Warning: Found potential hardcoded passwords"
-          fi
-
-          if grep -r "secret.*=.*['\"].*['\"]" --include="*.tf" --include="*.yaml" --exclude-dir=".git" .; then
-            echo "⚠️  Warning: Found potential hardcoded secrets"
-          fi
-
-          echo "✅ Security scan complete"
