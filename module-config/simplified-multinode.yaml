@@ -78,7 +78,16 @@ cdrNodes:
           # DiagnosticReport/creatinine-clearance-report-1 have a
           # presentedForm[0].url that 404s. Fixing that properly means keeping
           # package storage off the FHIR Binary surface, not whitelisting Binary.
-          resource_types.supported.whitelist: "CarePlan,Goal,CareTeam,Endpoint,DocumentReference,MedicationDispense,DiagnosticReport,Bundle,MedicationStatement,CommunicationRequest,Task,Consent,ServiceRequest,Device,Composition,StructureDefinition,SearchParameter,Questionnaire,StructureMap,AllergyIntolerance,Condition,Encounter,Immunization,Location,Observation,Organization,Patient,Practitioner,PractitionerRole,Procedure,Medication,MedicationRequest,Coverage,Specimen,RelatedPerson,HealthcareService,QuestionnaireResponse"
+          #
+          # Provenance is listed for the PLATYPUS tenant, which holds one
+          # practice Provenance per copied record and reads them back with
+          # _revinclude=Provenance:target. It was enabled on the live node
+          # through the admin API on 2026-09-21 and never written here, so it
+          # went off once the node took its module config from this file.
+          # The sandbox service's count and wipe type list (sparked-sandbox
+          # internal/config DefaultCountTypes) mirrors this whitelist and lists
+          # Provenance too, so a sandbox reset or expiry clears it.
+          resource_types.supported.whitelist: "CarePlan,Goal,CareTeam,Endpoint,DocumentReference,MedicationDispense,DiagnosticReport,Bundle,MedicationStatement,CommunicationRequest,Task,Consent,ServiceRequest,Device,Composition,StructureDefinition,SearchParameter,Questionnaire,StructureMap,AllergyIntolerance,Condition,Encounter,Immunization,Location,Observation,Organization,Patient,Practitioner,PractitionerRole,Procedure,Medication,MedicationRequest,Coverage,Specimen,RelatedPerson,HealthcareService,QuestionnaireResponse,Provenance"
           metadata.resource_counts.enabled: false
           validator.local_reference_policy: "NOT_VALIDATED"
           validator.unknown_codesystem_validation_policy: "GENERATE_WARNING"
