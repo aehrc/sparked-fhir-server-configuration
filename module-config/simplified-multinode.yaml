@@ -78,7 +78,16 @@ cdrNodes:
           # DiagnosticReport/creatinine-clearance-report-1 have a
           # presentedForm[0].url that 404s. Fixing that properly means keeping
           # package storage off the FHIR Binary surface, not whitelisting Binary.
-          resource_types.supported.whitelist: "CarePlan,Goal,CareTeam,Endpoint,DocumentReference,MedicationDispense,DiagnosticReport,Bundle,MedicationStatement,CommunicationRequest,Task,Consent,ServiceRequest,Device,Composition,StructureDefinition,SearchParameter,Questionnaire,StructureMap,AllergyIntolerance,Condition,Encounter,Immunization,Location,Observation,Organization,Patient,Practitioner,PractitionerRole,Procedure,Medication,MedicationRequest,Coverage,Specimen,RelatedPerson,HealthcareService,QuestionnaireResponse"
+          #
+          # Provenance is listed for the PLATYPUS tenant, which holds one
+          # practice Provenance per copied record and reads them back with
+          # _revinclude=Provenance:target. It was enabled on the live node
+          # through the admin API on 2026-09-21 and never written here, so it
+          # went off once the node took its module config from this file.
+          # The sandbox service's count and wipe type list (sparked-sandbox
+          # internal/config DefaultCountTypes) mirrors this whitelist and lists
+          # Provenance too, so a sandbox reset or expiry clears it.
+          resource_types.supported.whitelist: "CarePlan,Goal,CareTeam,Endpoint,DocumentReference,MedicationDispense,DiagnosticReport,Bundle,MedicationStatement,CommunicationRequest,Task,Consent,ServiceRequest,Device,Composition,StructureDefinition,SearchParameter,Questionnaire,StructureMap,AllergyIntolerance,Condition,Encounter,Immunization,Location,Observation,Organization,Patient,Practitioner,PractitionerRole,Procedure,Medication,MedicationRequest,Coverage,Specimen,RelatedPerson,HealthcareService,QuestionnaireResponse,Provenance"
           metadata.resource_counts.enabled: false
           validator.local_reference_policy: "NOT_VALIDATED"
           validator.unknown_codesystem_validation_policy: "GENERATE_WARNING"
@@ -170,9 +179,10 @@ cdrNodes:
           partitioning.enabled: true
           partitioning.partition_selection_mode: "REQUEST_TENANT"
           # A conditional create (If-None-Exist) of the same identifier in two
-          # partitions: allowed, each partition keeping its own. With the
-          # partition-scoped id index (docs/adr/0002), so sandboxes load the
-          # same published data. Off by default; set 1 Dec 2026.
+          # partitions: allowed, each partition keeping its own, so sandboxes
+          # load the same published data. Database Partition Mode below scopes
+          # resource ids per partition (docs/adr/0003). Off by default; set
+          # 1 Dec 2026.
           partitioning.conditional_create_duplicate_identifiers.enabled: true
           # search_parameter_seeding.disable_patterns: ""
           # search_parameter_seeding.enable_patterns: ""
@@ -182,6 +192,7 @@ cdrNodes:
           # only ever point at a database that was created in this mode; the
           # server does NOT refuse a mismatch (rehearsal, 1 Dec 2026). Change
           # this key and the database name in db.url together, both ways.
+          # See docs/adr/0003 before any Smile upgrade or restore.
           database_partition_mode.enabled: true
           db.url: jdbc:postgresql://#{env['AUCORE_DB_URL']}:#{env['AUCORE_DB_PORT']}/aucore_dbpm?sslmode=require
           db.password: "#{env['AUCORE_DB_PASS']}"
