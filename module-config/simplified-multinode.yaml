@@ -179,9 +179,10 @@ cdrNodes:
           partitioning.enabled: true
           partitioning.partition_selection_mode: "REQUEST_TENANT"
           # A conditional create (If-None-Exist) of the same identifier in two
-          # partitions: allowed, each partition keeping its own. With the
-          # partition-scoped id index (docs/adr/0002), so sandboxes load the
-          # same published data. Off by default; set 1 Dec 2026.
+          # partitions: allowed, each partition keeping its own, so sandboxes
+          # load the same published data. Database Partition Mode below scopes
+          # resource ids per partition (docs/adr/0003). Off by default; set
+          # 1 Dec 2026.
           partitioning.conditional_create_duplicate_identifiers.enabled: true
           # search_parameter_seeding.disable_patterns: ""
           # search_parameter_seeding.enable_patterns: ""
@@ -191,6 +192,7 @@ cdrNodes:
           # only ever point at a database that was created in this mode; the
           # server does NOT refuse a mismatch (rehearsal, 1 Dec 2026). Change
           # this key and the database name in db.url together, both ways.
+          # See docs/adr/0003 before any Smile upgrade or restore.
           database_partition_mode.enabled: true
           db.url: jdbc:postgresql://#{env['AUCORE_DB_URL']}:#{env['AUCORE_DB_PORT']}/aucore_dbpm?sslmode=require
           db.password: "#{env['AUCORE_DB_PASS']}"
