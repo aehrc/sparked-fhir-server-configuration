@@ -169,12 +169,12 @@ The AU Core and AU PS test suites in Inferno take either an access token for you
 
 The AU test kits are hosted at [inferno.hl7.org.au](https://inferno.hl7.org.au).
 
-Release v1.3.0 is planned for this event and is not on the site yet; the site runs v1.2.2 today. Once promoted, the site stays on v1.3.0 through the change freeze ([promotion](https://github.com/hl7au/au-fhir-inferno/pull/235)).
+The site runs release v1.3.0 and stays on it through the change freeze.
 
-| Kit | Version for the event | On the site today | Suites |
-|---|---|---|---|
-| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.5.0 | 1.4.6 | [AU Core v3.0.0-preview1](https://inferno.hl7.org.au/suites/au_core_v300_preview1)<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200)<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100) |
-| [AU PS Test Kit](https://inferno.hl7.org.au/test-kits/au-ps/) | 1.0.1 | 1.0.1 | [AU PS 1.0.0 Test Suite](https://inferno.hl7.org.au/suites/au_ps_v100) |
+| Kit | Version | Suites |
+|---|---|---|
+| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.5.0 | [AU Core v3.0.0-preview1](https://inferno.hl7.org.au/suites/au_core_v300_preview1)<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200)<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100) |
+| [AU PS Test Kit](https://inferno.hl7.org.au/test-kits/au-ps/) | 1.0.1 | [AU PS 1.0.0 Test Suite](https://inferno.hl7.org.au/suites/au_ps_v100) |
 
 The AU Core Test Kit's **FHIR Endpoint** input starts filled in with the HL7 AU reference server; change it to your own server. See [Known issues](#known-issues) before a dry run against Sparked.
 
