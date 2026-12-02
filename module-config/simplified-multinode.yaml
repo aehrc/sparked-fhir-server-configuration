@@ -33,12 +33,21 @@ cdrNodes:
     enabled: true
     # AU Patient Summary generator jar (consumed by ig_support.ips.generation_strategy_class
     # below). aucore runs the current 1.0.2 release; ereq pins the older 0.1.0-alpha.
+    # The AU PS 1.1.0-draft package was installed from HL7 AU's staging site before
+    # hl7.org.au and packages.fhir.org had it. Staging serves plain HTTP only, so the
+    # exact staging bytes (sha256 3ee41e1fbae5c0aa6a4d361d07bf966940c7f897d7cf80788569f33124a9421f)
+    # live in S3 and package-au-patient-summary-1.1.0-draft.json reads them from
+    # customerlib with a file: URL. HAPI reads packageUrl only when the package is not
+    # already in its package cache, so a running node never re-reads it.
     copyFiles:
       customerlib:
         sources:
         - type: s3
           bucket: examplebucket-fhir-aws # var.s3_bucket_name in terraform; literal so Argo CD can render this file
           path: /smile/hapi-aups-generator-1.0.2.jar
+        - type: s3
+          bucket: examplebucket-fhir-aws
+          path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz
     config:
       locked: false
       database: true
@@ -59,7 +68,7 @@ cdrNodes:
           # hl7.fhir.uv.extensions.r4 is deliberately not pinned: 5.4.1 carries
           # SearchParameter artifact-topic in a status Smile refuses for a built-in
           # parameter (HAPI-2875), which aborts startup. 5.3.0 stays installed.
-          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.5.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-au-base-6.1.1-draft.json classpath:/config_seeding/package-aucore-2.1.0-draft.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-au-base-7.0.0-preview1.json classpath:/config_seeding/package-aucore-3.0.0-preview1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json"
+          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.5.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-au-base-6.1.1-draft.json classpath:/config_seeding/package-aucore-2.1.0-draft.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-au-base-7.0.0-preview1.json classpath:/config_seeding/package-aucore-3.0.0-preview1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json classpath:/config_seeding/package-au-patient-summary-1.1.0-draft.json"
           # Pulled from the live aucore node (2026-07-20) to eliminate seed drift.
           # Adds CarePlan/Goal/CareTeam (patient Care Plan viewer support) and the
           # DiagnosticReport/DocumentReference/MedicationDispense/Endpoint/Bundle

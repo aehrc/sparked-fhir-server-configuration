@@ -1,0 +1,7 @@
+{
+  "name": "hl7.fhir.au.ps",
+  "version": "1.1.0-draft",
+  "installMode": "STORE_AND_INSTALL",
+  "fetchDependencies": false,
+  "packageUrl": "file:/home/smile/smilecdr/customerlib/hl7.fhir.au.ps-1.1.0-draft.tgz"
+}

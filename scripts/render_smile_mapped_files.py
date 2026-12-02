@@ -40,6 +40,7 @@ MAPPED_FILES = [
     ("package-au-base-6.1.1-draft.json", "module-config/packages/package-au-base-6.1.1-draft.json", SEEDING),
     ("package-au-erequesting-1.0.0.json", "module-config/packages/package-au-erequesting-1.0.0.json", SEEDING),
     ("package-au-patient-summary-1.0.0.json", "module-config/packages/package-au-patient-summary-1.0.0.json", SEEDING),
+    ("package-au-patient-summary-1.1.0-draft.json", "module-config/packages/package-au-patient-summary-1.1.0-draft.json", SEEDING),
     ("package-au-base-7.0.0-ballot1.json", "module-config/packages/package-au-base-7.0.0-ballot1.json", SEEDING),
     ("package-aucore-3.0.0-ballot1.json", "module-config/packages/package-aucore-3.0.0-ballot1.json", SEEDING),
     ("package-au-base-7.0.0-preview1.json", "module-config/packages/package-au-base-7.0.0-preview1.json", SEEDING),

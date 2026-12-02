@@ -63,6 +63,16 @@ mappedFiles:
         "installMode": "STORE_AND_INSTALL",
         "fetchDependencies": false
       }
+  package-au-patient-summary-1.1.0-draft.json:
+    path: /home/smile/smilecdr/classes/config_seeding
+    data: |
+      {
+        "name": "hl7.fhir.au.ps",
+        "version": "1.1.0-draft",
+        "installMode": "STORE_AND_INSTALL",
+        "fetchDependencies": false,
+        "packageUrl": "file:/home/smile/smilecdr/customerlib/hl7.fhir.au.ps-1.1.0-draft.tgz"
+      }
   package-au-base-7.0.0-ballot1.json:
     path: /home/smile/smilecdr/classes/config_seeding
     data: |
