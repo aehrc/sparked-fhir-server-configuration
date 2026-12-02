@@ -133,7 +133,7 @@ For connectathon events, pre-configured clients are available for quick distribu
 4. Run again with dry run disabled to register all 10 clients
 5. Distribute client IDs to participants:
    - `connectathon-app-01` through `connectathon-app-08` (SMART App Launch, read-only)
-   - `connectathon-backend-01`, `connectathon-backend-02` (Backend Service; `connectathon-backend-02` has been read-only on the live server since 2026-07-15, although `connectathon-clients.json` still lists `system/*.*`)
+   - `connectathon-backend-01` (Backend Service, read-only). A participant who needs to write gets their own tenant or a sandbox (ADR 0001); there is no shared write-capable backend client.
 
 ### Option B: Register via CLI
 

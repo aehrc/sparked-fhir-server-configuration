@@ -15,7 +15,8 @@ What changed since the July handout, in short:
 - The `ereq` node was decommissioned on 2026-08-03; `aucore` is the only node.
 - SMART discovery is served under the FHIR base:
   `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`.
-- `connectathon-backend-02` has been read-only since 2026-07-15.
+- `connectathon-backend-02` is retired. Use `connectathon-backend-01` (read-only), or
+  your own tenant or sandbox for writes.
 
 The July 2026 text is in git history at commit `5c24db1`
 (`docs/connectathon-participant-handout.md`).
