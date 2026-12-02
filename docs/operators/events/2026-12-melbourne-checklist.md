@@ -7,7 +7,7 @@ Open the tracking issue with `gh issue create --title "Operator checklist: Melbo
 - Event: Tue 8 to Thu 10 Dec 2026 (T = Tue 8 Dec 2026)
 - Freeze: Fri 4 Dec 2026, 17:00 AEDT to Fri 11 Dec 2026, 17:00 AEDT
 - Sandbox: planned, mode `event`; opens Wed 2 Dec 2026, 09:00 AEDT; creation closes Thu 10 Dec 2026, 17:00 AEDT; expires overnight from Thu 17 to Fri 18 Dec 2026 (AEDT)
-- Inferno: v1.2.3 (planned); https://github.com/hl7au/au-fhir-inferno/pull/223
+- Inferno: v1.3.0 (planned); https://github.com/hl7au/au-fhir-inferno/pull/235
 - Participant guide: `docs/participants/2026-12-melbourne.md`
 
 ## Tue 24 Nov 2026 (T-14)
@@ -94,7 +94,7 @@ Open the tracking issue with `gh issue create --title "Operator checklist: Melbo
 ## Wed 2 Dec 2026 (T-6)
 
 - [ ] **Inferno promotion (one-off; by Wed 2 Dec).** The promotion is the existing promotion PR, hl7au/au-fhir-inferno#223 (`infra/helm/inferno/values-prod.yaml` moves prod to the image staging already runs); a repository admin marks it ready and merges it. `inferno-prod` renders `master`, so Argo CD syncs it within minutes of the merge. If a trunk build closes #223 as superseded before then, merge the promotion PR that replaced it and point `inferno.release.tracking` in the manifest at that PR. Then run the check in the next item.
-- [ ] Inferno: the current promotion PR (the manifest's `inferno.release.tracking` link, now https://github.com/hl7au/au-fhir-inferno/pull/223; repoint it first if a newer promotion PR has superseded that one) is merged. Check:
+- [ ] Inferno: the current promotion PR (the manifest's `inferno.release.tracking` link, now https://github.com/hl7au/au-fhir-inferno/pull/235; repoint it first if a newer promotion PR has superseded that one) is merged. Check:
   ```sh
   kubectl --context sparkey -n argocd get app inferno-prod -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'
   ```

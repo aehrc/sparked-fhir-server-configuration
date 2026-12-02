@@ -169,11 +169,11 @@ The AU Core and AU PS test suites in Inferno take either an access token for you
 
 The AU test kits are hosted at [inferno.hl7.org.au](https://inferno.hl7.org.au).
 
-Release v1.2.3 is planned for this event and is not on the site yet; the site runs v1.2.2 today. Once promoted, the site stays on v1.2.3 through the change freeze ([promotion](https://github.com/hl7au/au-fhir-inferno/pull/223)).
+Release v1.3.0 is planned for this event and is not on the site yet; the site runs v1.2.2 today. Once promoted, the site stays on v1.3.0 through the change freeze ([promotion](https://github.com/hl7au/au-fhir-inferno/pull/235)).
 
 | Kit | Version for the event | On the site today | Suites |
 |---|---|---|---|
-| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.4.7 | 1.4.6 | [AU Core v3.0.0-ballot1](https://inferno.hl7.org.au/suites/au_core_v300_ballot1)<br>[AU Core v2.1.0-draft](https://inferno.hl7.org.au/suites/au_core_v210_draft)<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200)<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100) |
+| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.5.0 | 1.4.6 | [AU Core v3.0.0-preview1](https://inferno.hl7.org.au/suites/au_core_v300_preview1)<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200)<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100) |
 | [AU PS Test Kit](https://inferno.hl7.org.au/test-kits/au-ps/) | 1.0.1 | 1.0.1 | [AU PS 1.0.0 Test Suite](https://inferno.hl7.org.au/suites/au_ps_v100) |
 
 The AU Core Test Kit's **FHIR Endpoint** input starts filled in with the HL7 AU reference server; change it to your own server. See [Known issues](#known-issues) before a dry run against Sparked.
@@ -186,8 +186,8 @@ Each issue below was last checked on the date shown.
   _What to do:_ Use the `jwks_uri` from the OpenID configuration instead: `https://smile.sparked-fhir.com/aucore/smartauth/jwk`.
 - **SMART discovery lives under the FHIR base, not under smartauth** (checked Sat 21 Nov 2026). `/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page. Older Sparked handouts gave that address.
   _What to do:_ Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`.
-- **An unversioned profile resolves to the ballot** (checked Sat 21 Nov 2026). On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` validates against 3.0.0-ballot1.
-  _What to do:_ Add the version to the canonical (`...au-core-patient|2.1.0-draft`) when you want another loaded version.
+- **An unversioned profile resolves to the newest load** (checked Wed 2 Dec 2026). On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` uses the most recently loaded version, 3.0.0-preview1.
+  _What to do:_ Add the version to the canonical (`...au-core-patient|3.0.0-ballot1`) when you want another loaded version.
 - **$validate without a profile checks base FHIR only** (checked Sat 21 Nov 2026). The server does not apply AU Core profiles by default; a request without `profile` reports base FHIR R4 issues only.
   _What to do:_ Always add `?profile=<canonical>|<version>`.
 - **AU Core 2.0.0 and AU Base 6.0.0 are not on Sparked** (checked Sat 21 Nov 2026). `$validate?profile=...|2.0.0` on Sparked returns "Invalid profile. Failed to retrieve profile".
