@@ -25,11 +25,6 @@ variable "cdr_regcred_secret_arn" {
   description = "The ARN of the CDR registration credentials secret"
 }
 
-variable "s3_bucket_name" {
-  type        = string
-  description = "The S3 bucket for storing FHIR artifacts"
-}
-
 variable "smilecdr_iam_role_name" {
   type        = string
   description = <<-EOT

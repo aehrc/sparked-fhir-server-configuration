@@ -18,7 +18,7 @@ still needed afterwards.
 
 | Local file (gitignored) | Secret | What it holds |
 |---|---|---|
-| `tfvars/sparkey.tfvars` | `sparked/smile/terraform/sparkey-tfvars` | `cluster_name`, `name`, `resourcenames_suffix`, `namespace`, `manage_ingress`, `extra_values_files`, `smilecdr_iam_role_name`, `cdr_regcred_secret_arn`, `s3_bucket_name`, `db_subnet_group_name`, `token_signing_secret_name` |
+| `tfvars/sparkey.tfvars` | `sparked/smile/terraform/sparkey-tfvars` | `cluster_name`, `name`, `resourcenames_suffix`, `namespace`, `manage_ingress`, `extra_values_files`, `smilecdr_iam_role_name`, `cdr_regcred_secret_arn`, `db_subnet_group_name`, `token_signing_secret_name` |
 | `terraform/backend-sparkey.hcl` | `sparked/smile/terraform/backend-sparkey-hcl` | `bucket`, `key` for the S3 state backend |
 
 Both secrets hold the file exactly as it is on disk, byte for byte, as a plain

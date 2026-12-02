@@ -265,8 +265,12 @@ If you changed `sparkey.tfvars` or the backend file, store it now so the next
 operator gets the same inputs: `scripts/fetch-smile-tfvars.sh push` from the
 repository root (see [smile-deploy-inputs.md](smile-deploy-inputs.md)).
 
-A new generator jar is section B (the `aws_s3_object`) and then section A (the
-`copyFiles` path in `module-config/`).
+A new generator jar is section B (an `aws_s3_object` in the customerlib bucket,
+`terraform/customerlib-bucket.tf`, next to the others in `terraform/main.tf`)
+and then section A (the `copyFiles` path in `module-config/`). The IRSA role
+reads that bucket only; never put anything else in it, and never point
+`copyFiles` or `s3_read_buckets` at a bucket that holds anything else, because
+the grant covers the whole bucket.
 
 ## C. Verify
 
