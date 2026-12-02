@@ -427,7 +427,11 @@ what that guide leaves implicit.
      practical view.
   2. For each dependency whose exact version is not installed, add it as its own pinned
      package (as #91 and #92 did for `hl7.terminology.r4` 7.3.0 and `smart-app-launch`
-     2.2.0), ordered ahead of the IGs in `startup_installation_specs`.
+     2.2.0), ordered ahead of the IGs in `startup_installation_specs`. The exception is
+     `hl7.fhir.uv.extensions.r4`: aucore stays on 5.3.0 even when the IG declares 5.4.1 or
+     later, because 5.4.1 aborts Smile's startup (HAPI-2875). Run the check in
+     [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md) on the IG package instead,
+     and remove the pin if the generated PR adds it.
   3. Batch coupled packages (for example AU Base and AU Core ballots) into **one PR**.
   4. Add `ready-for-automation` to produce the PR, or run the same engine locally:
 
@@ -1100,6 +1104,7 @@ tracking issue:
 | Large package replacement causes a long expunge and ingress timeouts | [2.3](#step-2-3) | pod CPU pinned, 15 s timeouts, no restart | #92 |
 | A live `Re/load IG Packages` run without `skip_uninstall`, or with `force_reinstall`, installs on an expunge | [2.3](#step-2-3), [2.4](#step-2-4) | the dry-run plan shows `Would uninstall` before `Would install` | `scripts/sync_packages.py`; #92 |
 | Live install without a deployed seed config means a restart reseeds old versions | [2.4](#step-2-4) | live `startup_installation_specs` differs from the repo | #91, #111 |
+| An IG declares `hl7.fhir.uv.extensions.r4` 5.4.1 or later | [2.2](#step-2-2) | the new pod never becomes Ready; `HAPI-2875 ... artifact-topic` in its log | #148, #149; [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md) |
 | Nothing feeds tx.dev automatically | [1.1](#step-1-1) | step 1.2 returns nothing after the 15:00 UTC run | `aehrc/sparked-argo` #285 |
 | Suite loads the IG from `/home/igs` | [4.2](#step-4-2) | `igs '/home/igs/...'` in generated code; "Unable to find/resolve/read -ig" | `au-fhir-inferno` #130; `au-fhir-core-inferno` #316, fixed in #322 (2026-09-29) |
 | Generation workflows open PRs CI never checks | [4.2](#step-4-2) | no checks on the bot PR | `generate-tests.yaml`, `sync-ig-package.yaml` |
