@@ -31,8 +31,10 @@ is tracked; runbooks read it from the loader's public datasets API rather than
 naming it. Old branches are deleted only once nothing has them installed and the
 event they served is over.
 
-The December 2026 refresh made `sparked-aucore-loadable-2026-11` (upstream
-`af8a563`), replacing `sparked-aucore-loadable` (upstream `ecc2ff7`).
+The December 2026 refresh made `sparked-aucore-loadable-2026-12` (upstream
+`74a470b`, loaded 3 December 2026), replacing `sparked-aucore-loadable`
+(upstream `ecc2ff7`). `sparked-aucore-loadable-2026-11` (upstream `af8a563`)
+was cut and proven first but never installed.
 
 Rejected: rebase one branch in place and tag the old head. It needs no loader
 change per refresh, but a rollback then needs a force-push, possibly in event
