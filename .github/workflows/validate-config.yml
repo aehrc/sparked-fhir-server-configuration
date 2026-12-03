@@ -32,7 +32,7 @@ jobs:
     name: Validate YAML Configuration
     runs-on: ubuntu-latest
     container:
-      image: python:3.12-slim
+      image: python:3.15-slim
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -166,7 +166,7 @@ jobs:
     name: Validate FHIR Packages
     runs-on: ubuntu-latest
     container:
-      image: python:3.12-slim
+      image: python:3.15-slim
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
