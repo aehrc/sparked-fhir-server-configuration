@@ -94,10 +94,10 @@ Each canonical above is one example profile from its IG; any other profile from 
 
 ## Test data and identifiers
 
-The shared `DEFAULT` partition of the Sparked FHIR server holds the HL7 AU test data, loaded on Mon 30 Nov 2026:
+The shared `DEFAULT` partition of the Sparked FHIR server holds the HL7 AU test data, loaded on Thu 3 Dec 2026:
 
-- **AU Core**: [`aehrc/au-fhir-test-data` at `fbaef7a`](https://github.com/aehrc/au-fhir-test-data/tree/fbaef7a14a1a355554576c81edfa16e29b6b7a5e/au-fhir-test-data-set/au-core) (`sparked-aucore-loadable-2026-11`). A Sparked branch of hl7au/au-fhir-test-data: upstream master at af8a563 (23 Nov 2026) plus commits that make the set loadable on this server.
-- **AU Patient Summary**: [`hl7au/au-fhir-test-data` at `ecc2ff7`](https://github.com/hl7au/au-fhir-test-data/tree/ecc2ff75656354da5042cc4f72accd816859a511/au-fhir-test-data-set/au-patient-summary) (`master`). Loaded on Mon 24 Aug 2026; upstream has not changed this folder since.
+- **AU Core**: [`aehrc/au-fhir-test-data` at `9ce2d89`](https://github.com/aehrc/au-fhir-test-data/tree/9ce2d89cc605ba89a7ed491e8fb6e1c53c23fc09/au-fhir-test-data-set/au-core) (`sparked-aucore-loadable-2026-12`). A Sparked branch of hl7au/au-fhir-test-data: upstream master at 74a470b (3 Dec 2026) plus commits that make the set loadable on this server.
+- **AU Patient Summary**: [`hl7au/au-fhir-test-data` at `74a470b`](https://github.com/hl7au/au-fhir-test-data/tree/74a470b739f73847db22818873d6193e7a05d77a/au-fhir-test-data-set/au-patient-summary) (`master`). Seven of the ten bundles load. `aups-summarywithdiagrep` and the two `aups-referral-endoconsult-*` bundles fail request validation on this server; the referral bundles on DEFAULT are earlier copies loaded by hand.
 
 No further reload is planned before the event; the data stays as loaded through the freeze. Since the August load, three AU Core ids were renamed upstream: `Condition/condition-masked` is now `Condition/masked`, `Condition/noknown` is now `Condition/noneknown` and `Observation/observation-masked` is now `Observation/masked`.
 
