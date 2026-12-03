@@ -176,7 +176,7 @@ jobs:
     name: Validate IG Request
     runs-on: ubuntu-latest
     container:
-      image: python:3.12-slim
+      image: python:3.15-slim
     # This job runs a live dry-run against the server with the
     # CSIRO_FHIR_AUTH_64 credential. On issue events it runs automatically only
     # for issues whose author has triage access or above (author-permission
@@ -510,7 +510,7 @@ jobs:
     name: Validate TX Content Request
     runs-on: ubuntu-latest
     container:
-      image: python:3.12-slim
+      image: python:3.15-slim
     # Same rule as validate-ig: on issue events this runs automatically only for
     # issues whose author has triage access or above, because the TX
     # content issue form applies the 'tx-content' label for every author. For

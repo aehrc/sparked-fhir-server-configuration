@@ -86,7 +86,7 @@ jobs:
   sync-packages:
     runs-on: ubuntu-latest
     container:
-      image: python:3.12-slim
+      image: python:3.15-slim
     outputs:
       sync_result: ${{ steps.sync.outputs.result }}
       sync_status: ${{ steps.sync.outputs.status }}
