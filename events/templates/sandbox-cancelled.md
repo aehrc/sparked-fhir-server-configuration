@@ -9,4 +9,4 @@ The sandbox service is **not offered** at this event: there are no self-serve sa
 
 The shared `DEFAULT` partition stays available for reads, searches, `$validate` and `$summary` with no login.
 <!-- slot: auth -->
-Sandboxes are not offered at this event, so the Sparked server has no client for you to authenticate with. The shared data needs no login.
+Sandboxes are not offered at this event, so there are no sandbox clients. Reading the shared data needs no login.

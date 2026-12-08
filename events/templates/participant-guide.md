@@ -101,6 +101,8 @@ curl -s '{{ server.sparked.fhir_base }}/Patient?_count=5'
 
 {{ sandbox.slot.auth }}
 
+{{ shared_smart_client }}
+
 ### Testing your own server in Inferno: bearer token or custom header
 
 The AU Core and AU PS test suites in Inferno take either an access token for your server (the **OAuth Credentials** input) or a custom header such as an API key (the **Header name** and **Header value** inputs). Use one or the other, and use a token or key issued for a test system holding synthetic data, because Inferno sessions are open to anyone with the link.
