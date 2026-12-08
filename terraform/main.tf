@@ -128,9 +128,17 @@ module "smile_cdr_dependencies" {
       engine_version              = "16.13"
       allow_major_version_upgrade = true
       apply_immediately           = true
+      # Apply a change here with -target on the aws_rds_cluster resource. Any
+      # pending change to the cluster defers the module's data.aws_rds_cluster
+      # read to apply time (depends_on), which makes every DB user secret's
+      # secret_string_wo_version unknown: an untargeted plan then replaces all
+      # seven pg_user_db secret versions and re-runs create_app_user, resetting
+      # every Smile database password under the running pod. A capacity range
+      # change applies online, with no reboot (AWS Aurora User Guide, "Setting
+      # the Aurora serverless capacity range for a cluster").
       serverless_configuration = {
         min_capacity = 0.5
-        max_capacity = 4
+        max_capacity = 8
       }
 
       # Name for this deployment's RDS DB subnet group.
