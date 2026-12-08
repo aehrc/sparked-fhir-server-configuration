@@ -156,6 +156,14 @@ def validate_manifest(manifest: dict, path: Path) -> None:
                     )
                 defaults[ig["package"]] = ig["version"]
 
+    for kit in manifest["inferno"]["kits"]:
+        for suite in kit["suites"]:
+            if suite.get("default_server") and suite["default_server"] not in server_ids:
+                problems.append(
+                    f"inferno suite {suite['id']}: default_server {suite['default_server']!r} "
+                    "is not a server id"
+                )
+
     if sandbox["status"] == "open" and not manifest["sandbox"]["url"]:
         problems.append("an open sandbox needs a url")
     if manifest["status_page"]["public"] and not manifest["status_page"]["url"]:
@@ -551,11 +559,17 @@ def inferno_section(manifest: dict) -> str:
     else:
         lines.append("| Kit | Version | Suites |")
         lines.append("|---|---|---|")
+    hosts = {s["id"]: s["fhir_base"].removeprefix("https://").split("/")[0] for s in manifest["servers"]}
+
+    def suite_cell(suite: dict) -> str:
+        cell = f"[{suite['title']}]({inferno['url']}/suites/{suite['id']})"
+        if suite.get("default_server"):
+            cell += f", default server `{hosts[suite['default_server']]}`"
+        return cell
+
     for kit in inferno["kits"]:
         name = f"[{kit['name']}]({kit['page']})" if kit.get("page") else kit["name"]
-        suites = "<br>".join(
-            f"[{s['title']}]({inferno['url']}/suites/{s['id']})" for s in kit["suites"]
-        )
+        suites = "<br>".join(suite_cell(s) for s in kit["suites"])
         cells = [name, kit["version"]]
         if planned:
             cells.append(kit["live_today"])
@@ -566,11 +580,14 @@ def inferno_section(manifest: dict) -> str:
         lines.append("")
         lines.extend(notes)
     lines.append("")
-    lines.append(
-        "The AU Core Test Kit's **FHIR Endpoint** input starts filled in with the HL7 AU reference "
-        "server; change it to your own server. See [Known issues](#known-issues) before a dry run "
-        "against Sparked."
-    )
+    if any(s.get("default_server") for kit in inferno["kits"] for s in kit["suites"]):
+        lines.append(
+            "Each suite's FHIR server input (**FHIR Endpoint** in AU Core, **FHIR Server Base Url** "
+            "in AU PS) starts filled in with the default server shown; change it to your own "
+            "server. See [Known issues](#known-issues) before a dry run against either default."
+        )
+    else:
+        lines.append("See [Known issues](#known-issues) before a dry run.")
     return "\n".join(lines)
 
 

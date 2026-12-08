@@ -64,6 +64,13 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(r.ManifestError, "must match the file name"):
             r.validate_manifest(bad, path)
 
+    def test_suite_default_server_must_be_a_server(self):
+        path, manifest = first_manifest()
+        bad = copy.deepcopy(manifest)
+        bad["inferno"]["kits"][0]["suites"][0]["default_server"] = "no-such-server"
+        with self.assertRaisesRegex(r.ManifestError, "default_server 'no-such-server'"):
+            r.validate_manifest(bad, path)
+
 
 class RenderingTests(unittest.TestCase):
     def test_unknown_placeholder_fails(self):

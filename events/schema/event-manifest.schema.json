@@ -162,7 +162,12 @@
                   "required": ["id", "title"],
                   "properties": {
                     "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
-                    "title": { "type": "string", "minLength": 1 }
+                    "title": { "type": "string", "minLength": 1 },
+                    "default_server": {
+                      "description": "The id of the entry in servers that the suite's FHIR server input starts filled in with (from GET /suites/api/test_suites/<id> on the Inferno site).",
+                      "type": "string",
+                      "minLength": 1
+                    }
                   }
                 }
               },
