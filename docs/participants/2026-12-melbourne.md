@@ -2,9 +2,9 @@
 
 <!-- Generated from events/2026-12-melbourne.yaml by scripts/render_event.py. Do not edit by hand: change the manifest or events/templates/, then re-render. -->
 
-_Facts in this guide were last checked on Wed 2 Dec 2026._
+_Facts in this guide were last checked on Tue 8 Dec 2026._
 
-This guide covers the services the Sparked program runs for the event: the Sparked FHIR server, the hosted Inferno test kits and the terminology servers, and writable sandboxes if they go ahead. For the agenda, tracks and venue, see the [event page](https://confluence.hl7.org/pages/viewpage.action?pageId=494872196).
+This guide covers the services the Sparked program runs for the event: the Sparked FHIR server, the hosted Inferno test kits and the terminology servers. For the agenda, tracks and venue, see the [event page](https://confluence.hl7.org/pages/viewpage.action?pageId=494872196).
 
 Everything here holds **synthetic test data only**. Never send real patient or personal data to any of these services.
 
@@ -18,7 +18,7 @@ Everything here holds **synthetic test data only**. Never send real patient or p
 | Sparked FHIR server | `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT` |
 | HL7 AU reference server | `https://fhir.hl7.org.au/aucore/fhir/DEFAULT` |
 | Inferno | https://inferno.hl7.org.au |
-| Sandboxes | Planned, not yet confirmed (Go/no-go on Mon 30 Nov 2026) |
+| Sandboxes | Not offered at this event; see [Sandboxes](#sandboxes) |
 | Change freeze | Fri 4 Dec 2026, 17:00 AEDT to Fri 11 Dec 2026, 17:00 AEDT |
 | Help | [Sparked FHIR Server topic on Zulip](https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server) |
 
@@ -34,13 +34,13 @@ Programme:
 |---|---|---|
 | Run by | CSIRO, for the Sparked program | HL7 Australia (not run by Sparked) |
 | FHIR base | `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT` | `https://fhir.hl7.org.au/aucore/fhir/DEFAULT` |
-| Access | Anonymous read and search, $validate and $summary on the shared DEFAULT partition, which is read-only for participants. | Anonymous read and search. The default target of the Inferno AU Core Test Kit. |
+| Access | Anonymous read and search, $validate and $summary on the shared DEFAULT partition, which is read-only for participants. The default target of the Inferno AU Core v3.0.0-preview1 and AU PS 1.1.0-draft suites. | Anonymous read and search. The default target of the Inferno AU Core v1.0.0 and v2.0.0 and AU PS 1.0.0 suites. It has no $summary operation and no AU PS Bundles. |
 | Software | Smile CDR 2026.05.R01 | Smile CDR 2026.02.R02 |
 | SMART configuration | `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration` |  |
 
 **Two servers share the same path.** `smile.sparked-fhir.com/aucore/fhir/DEFAULT` (Sparked) and `fhir.hl7.org.au/aucore/fhir/DEFAULT` (HL7 AU reference server) look alike but are separate systems, run by different teams, holding different IG versions. Check the host before you report a problem, and report it in the right place (see [Help](#help)).
 
-The Sparked server's `DEFAULT` partition is read-only for participants. Reads, searches, `$validate` and `$summary` need no login. Writable sandboxes are planned but not yet confirmed (see [Sandboxes](#sandboxes)); until they open, there is nowhere on the Sparked server to write.
+The Sparked server's `DEFAULT` partition is read-only for participants. Reads, searches, `$validate` and `$summary` need no login. Sandboxes are not offered at this event, so there is nowhere on the Sparked server for you to write (see [Sandboxes](#sandboxes)).
 
 **Not on the Sparked server.** Some event tracks use IGs that Sparked does not serve:
 
@@ -48,16 +48,16 @@ The Sparked server's `DEFAULT` partition is read-only for participants. Reads, s
 
 ## Version map
 
-The Sparked FHIR server carries the latest AU pre-releases (AU Core 3.0.0-preview1, AU Base 7.0.0-preview1), which a version-less profile canonical resolves to, alongside the previous ballots; the HL7 AU reference server carries the current trial-use release (AU Core 2.0.0). Neither changes for this event. Build to AU Core 2.0.0? Use fhir.hl7.org.au or a local validator. Trying the preview? Use Sparked, and pin a version with profile=<canonical>|<version> when it matters.
+The Sparked FHIR server carries the latest AU pre-releases (AU Core 3.0.0-preview1, AU Base 7.0.0-preview1, AU PS 1.1.0-draft), which a version-less profile canonical resolves to, alongside the previous ballots and AU PS 1.0.0; the HL7 AU reference server carries the current trial-use releases (AU Core 2.0.0, AU PS 1.0.0). Neither changes for this event. Build to AU Core 2.0.0? Use fhir.hl7.org.au or a local validator. Trying the preview? Use Sparked, and pin a version with profile=<canonical>|<version> when it matters.
 
 | IG | Sparked FHIR Server (aucore) | HL7 AU reference FHIR server |
 |---|---|---|
 | AU Core | **3.0.0-preview1** (preview, used when no version is given)<br>**3.0.0-ballot1** (ballot) Previous ballot, still loaded.<br>**2.1.0-draft** (draft) Older draft, still loaded.<br>not loaded: 2.0.0 | **2.0.0** (trial-use, used when no version is given)<br>not loaded: 3.0.0-ballot1 |
 | AU Base | **7.0.0-preview1** (preview, used when no version is given)<br>**7.0.0-ballot1** (ballot) Previous ballot, still loaded.<br>**6.1.1-draft** (draft) Older draft, still loaded.<br>not loaded: 6.0.0 | not checked |
-| AU Patient Summary | **1.0.0** (trial-use) | **1.0.0** (trial-use) |
+| AU Patient Summary | **1.1.0-draft** (draft, used when no version is given)<br>**1.0.0** (trial-use) Current trial-use release, still loaded; pin `\|1.0.0` to validate against it. | **1.0.0** (trial-use) |
 | International Patient Summary | **2.0.1** (trial-use) | not checked |
 
-Server holdings last checked: Sparked FHIR Server (aucore) Wed 2 Dec 2026; HL7 AU reference FHIR server Sat 21 Nov 2026.
+Server holdings last checked: Sparked FHIR Server (aucore) Tue 8 Dec 2026; HL7 AU reference FHIR server Tue 8 Dec 2026.
 
 ### Validating against a specific version
 
@@ -79,6 +79,7 @@ Profiles to use on each server for this event:
   - AU Base 7.0.0-preview1: `http://hl7.org.au/fhir/StructureDefinition/au-patient|7.0.0-preview1`
   - AU Base 7.0.0-ballot1: `http://hl7.org.au/fhir/StructureDefinition/au-patient|7.0.0-ballot1`
   - AU Base 6.1.1-draft: `http://hl7.org.au/fhir/StructureDefinition/au-patient|6.1.1-draft`
+  - AU Patient Summary 1.1.0-draft: `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient|1.1.0-draft`
   - AU Patient Summary 1.0.0: `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient|1.0.0`
   - International Patient Summary 2.0.1: `http://hl7.org/fhir/uv/ips/StructureDefinition/Patient-uv-ips|2.0.1`
 - HL7 AU reference FHIR server:
@@ -89,17 +90,17 @@ Each canonical above is one example profile from its IG; any other profile from 
 
 ## Terminology
 
-- **Sparked development terminology server**: `https://tx.dev.hl7.org.au/fhir`. Ontoserver with SNOMED CT-AU and the AU terminology content. Its nightly content preload is paused for the freeze window.
+- **Sparked development terminology server**: `https://tx.dev.hl7.org.au/fhir`. Ontoserver with SNOMED CT-AU and the AU terminology content. No content has been published to it since 2 Dec 2026. Its nightly preload still runs at 02:00 AEDT and reloads the same content; it served no server errors (HTTP 5xx) during the nightly runs of 4 to 7 Dec.
 - **HL7 AU reference terminology server**: `https://tx.hl7.org.au/fhir`. Ontoserver run for HL7 Australia; the stable counterpart.
 
 ## Test data and identifiers
 
-The shared `DEFAULT` partition of the Sparked FHIR server holds the HL7 AU test data, loaded on Mon 24 Aug 2026:
+The shared `DEFAULT` partition of the Sparked FHIR server holds the HL7 AU test data, loaded on Thu 3 Dec 2026:
 
-- **AU Core**: [`aehrc/au-fhir-test-data` at `20fb514`](https://github.com/aehrc/au-fhir-test-data/tree/20fb5141d4433ca074f93f13cdcbb21b5477d8d7/au-fhir-test-data-set/au-core) (`sparked-aucore-loadable`). A Sparked branch of hl7au/au-fhir-test-data: upstream master at ecc2ff7 plus three commits that make the set loadable on this server.
-- **AU Patient Summary**: [`hl7au/au-fhir-test-data` at `ecc2ff7`](https://github.com/hl7au/au-fhir-test-data/tree/ecc2ff75656354da5042cc4f72accd816859a511/au-fhir-test-data-set/au-patient-summary) (`master`).
+- **AU Core**: [`aehrc/au-fhir-test-data` at `9ce2d89`](https://github.com/aehrc/au-fhir-test-data/tree/9ce2d89cc605ba89a7ed491e8fb6e1c53c23fc09/au-fhir-test-data-set/au-core) (`sparked-aucore-loadable-2026-12`). A Sparked branch of hl7au/au-fhir-test-data: upstream master at 74a470b (3 Dec 2026) plus commits that make the set loadable on this server.
+- **AU Patient Summary**: [`hl7au/au-fhir-test-data` at `74a470b`](https://github.com/hl7au/au-fhir-test-data/tree/74a470b739f73847db22818873d6193e7a05d77a/au-fhir-test-data-set/au-patient-summary) (`master`). Seven of the ten bundles load. `aups-summarywithdiagrep` and the two `aups-referral-endoconsult-*` bundles fail request validation on this server; the referral bundles on DEFAULT are earlier copies loaded by hand. All seven Bundles on the [AU PS 1.1.0-draft examples page](https://hl7.org.au/fhir/ps/1.1.0-draft/en/examples.html) are on the server under their published ids (`aups-basicsummary`, `aups-gpvisit-retrieval`, `aups-noknownx`, `aups-patient-story`, `aups-referral-endoconsult-autogen`, `aups-referral-endoconsult-curated`, `aups-section-emptyreason`); `aups-summarywithdiagrep` is not.
 
-No reload is planned before the event; the data stays as loaded through the freeze.
+No further reload is planned before the event; the data stays as loaded through the freeze. Since the August load, three AU Core ids were renamed upstream: `Condition/condition-masked` is now `Condition/masked`, `Condition/noknown` is now `Condition/noneknown` and `Observation/observation-masked` is now `Observation/masked`.
 
 The upstream source is [hl7au/au-fhir-test-data](https://github.com/hl7au/au-fhir-test-data) (CC0). Load the same files into your own server with any FHIR client.
 
@@ -121,25 +122,9 @@ About the identifiers in this data (from the [AU test data documentation](https:
 
 ## Sandboxes
 
-Writable sandboxes for this event are **planned, not yet confirmed**. Go/no-go on Mon 30 Nov 2026 decides whether they go ahead, and this section is updated with the outcome. Until then, what follows is the plan.
+The sandbox service is **not offered** at this event: there are no self-serve sandboxes. To test writes, use your own FHIR server.
 
-A sandbox is your own writable space on the Sparked FHIR server, with its own FHIR base URL, clients and starter data, separate from every other participant's.
-
-**Getting one.** Go to https://sandbox.sparked-fhir.com and enter the event access code. From Wed 2 Dec 2026, 09:00 AEDT, the code is in the organisers' pre-event message to registered participants. If you did not get that message, ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)) and the Sparked team sends you the code by Zulip direct message. During the event it is also on the venue slides and in the printed guide. Please do not post the code in a Zulip channel. There is no account to create and no GitHub login.
-
-The code is not in this guide.
-
-**What you get**, all shown on your sandbox page:
-
-- a FHIR base URL for your sandbox on `smile.sparked-fhir.com`
-- a backend services client (client id and secret; the secret is shown once, and you can rotate it)
-- a login user and a public PKCE client for SMART App Launch, with the redirect URIs you enter
-- AU Core starter data, with resource ids prefixed by your sandbox id
-- a **Reset** button that clears your sandbox and reloads the starter data
-
-**Dates.** Sandboxes can be created from Wed 2 Dec 2026, 09:00 AEDT until Thu 10 Dec 2026, 17:00 AEDT. Sandboxes for this event expire overnight from Thu 17 to Fri 18 Dec 2026 (AEDT); within the hour after, their clients, login users and holder codes stop working. Everything in them is then deleted, usually within a few hours, and the Sparked team can still see the deleted versions until it purges them.
-
-**Limits.** Up to 10,000 resources in one sandbox, and at most 30 sandboxes live at once for the event. One network address can create up to 3 sandboxes a day until Tue 8 Dec 2026, and up to 60 a day from then (the venue Wi-Fi puts everyone behind one address). Synthetic data only: the Sparked team can see everything in every sandbox.
+The shared `DEFAULT` partition stays available for reads, searches, `$validate` and `$summary` with no login.
 
 ## Auth recipes
 
@@ -159,7 +144,7 @@ The Sparked server's discovery documents ([SMART configuration](https://smile.sp
 curl -s 'https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient?_count=5'
 ```
 
-The recipes for backend services, bearer tokens and SMART App Launch need a client on a sandbox. They are added here if sandboxes go ahead; see [Sandboxes](#sandboxes).
+Sandboxes are not offered at this event, so the Sparked server has no client for you to authenticate with. The shared data needs no login.
 
 ### Testing your own server in Inferno: bearer token or custom header
 
@@ -169,14 +154,16 @@ The AU Core and AU PS test suites in Inferno take either an access token for you
 
 The AU test kits are hosted at [inferno.hl7.org.au](https://inferno.hl7.org.au).
 
-The site runs release v1.3.0 and stays on it through the change freeze.
+The site runs release v1.4.2 and stays on it through the change freeze.
 
 | Kit | Version | Suites |
 |---|---|---|
-| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.5.0 | [AU Core v3.0.0-preview1](https://inferno.hl7.org.au/suites/au_core_v300_preview1)<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200)<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100) |
-| [AU PS Test Kit](https://inferno.hl7.org.au/test-kits/au-ps/) | 1.0.1 | [AU PS 1.0.0 Test Suite](https://inferno.hl7.org.au/suites/au_ps_v100) |
+| [AU Core Test Kit](https://inferno.hl7.org.au/test-kits/au-core/) | 1.5.0 | [AU Core v3.0.0-preview1](https://inferno.hl7.org.au/suites/au_core_v300_preview1), default server `smile.sparked-fhir.com`<br>[AU Core v2.0.0](https://inferno.hl7.org.au/suites/au_core_v200), default server `fhir.hl7.org.au`<br>[AU Core v1.0.0](https://inferno.hl7.org.au/suites/au_core_v100), default server `fhir.hl7.org.au` |
+| [AU PS Test Kit](https://inferno.hl7.org.au/test-kits/au-ps/) | 1.1.0 | [AU PS 1.1.0-draft Test Suite](https://inferno.hl7.org.au/suites/au_ps_v110_draft), default server `smile.sparked-fhir.com`<br>[AU PS 1.0.0 Test Suite](https://inferno.hl7.org.au/suites/au_ps_v100), default server `fhir.hl7.org.au` |
 
-The AU Core Test Kit's **FHIR Endpoint** input starts filled in with the HL7 AU reference server; change it to your own server. See [Known issues](#known-issues) before a dry run against Sparked.
+- AU Core Test Kit: The AU Core v3.0.0-ballot1 and v2.1.0-draft suites are no longer offered.
+
+Each suite's FHIR server input (**FHIR Endpoint** in AU Core, **FHIR Server Base Url** in AU PS) starts filled in with the default server shown; change it to your own server. See [Known issues](#known-issues) before a dry run against either default.
 
 ## Known issues
 
@@ -186,8 +173,8 @@ Each issue below was last checked on the date shown.
   _What to do:_ Use the `jwks_uri` from the OpenID configuration instead: `https://smile.sparked-fhir.com/aucore/smartauth/jwk`.
 - **SMART discovery lives under the FHIR base, not under smartauth** (checked Sat 21 Nov 2026). `/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page. Older Sparked handouts gave that address.
   _What to do:_ Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`.
-- **An unversioned profile resolves to the newest load** (checked Wed 2 Dec 2026). On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` uses the most recently loaded version, 3.0.0-preview1.
-  _What to do:_ Add the version to the canonical (`...au-core-patient|3.0.0-ballot1`) when you want another loaded version.
+- **An unversioned profile resolves to the newest load** (checked Tue 8 Dec 2026). On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` uses the most recently loaded version, 3.0.0-preview1, and an unversioned AU PS canonical such as `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient` uses 1.1.0-draft. A resource's own unversioned `meta.profile` resolves the same way, even when the `profile` parameter is pinned.
+  _What to do:_ Add the version to the canonical (`...au-core-patient|3.0.0-ballot1`, `...au-ps-patient|1.0.0`) when you want another loaded version.
 - **$validate without a profile checks base FHIR only** (checked Sat 21 Nov 2026). The server does not apply AU Core profiles by default; a request without `profile` reports base FHIR R4 issues only.
   _What to do:_ Always add `?profile=<canonical>|<version>`.
 - **AU Core 2.0.0 and AU Base 6.0.0 are not on Sparked** (checked Sat 21 Nov 2026). `$validate?profile=...|2.0.0` on Sparked returns "Invalid profile. Failed to retrieve profile".
@@ -200,10 +187,16 @@ Each issue below was last checked on the date shown.
   _What to do:_ Use `Patient/<id>/$summary` (AU Patient Summary document) or searches with `patient=<id>`.
 - **Resource counts are switched off** (checked Sat 21 Nov 2026). `_summary=count` and `_total=accurate` return HTTP 400 (HAPI-2038, HAPI-2037).
   _What to do:_ Page through the search results instead.
-- **Binary is not served on DEFAULT** (checked Sat 21 Nov 2026). `Binary` is not an enabled resource type on the Sparked server (HAPI-0302), so the two AU Core PDF report attachments are not loaded.
+- **Binary is not served on DEFAULT** (checked Tue 8 Dec 2026). `Binary` is not an enabled resource type on the Sparked server, so `Binary/creatinine-clearance-pdf-report-1` and `Binary/rh-status-pdf-report-1` are not loaded, and the `presentedForm` URLs of DiagnosticReport `creatinine-clearance-report-1` and `rh-status-report-1` answer 404.
   _What to do:_ Use the files in hl7au/au-fhir-test-data directly.
-- **The AU Core Test Kit points at fhir.hl7.org.au by default** (checked Sat 21 Nov 2026). The kit's FHIR Endpoint input defaults to the HL7 AU reference server, not to Sparked. Four of its default ids (Location `au-hospital`, Organization `dva-au` and `organization-medical-center-tc`, PractitionerRole `cardiologist-sallie-sutherland`) are not on Sparked.
-  _What to do:_ Set FHIR Endpoint to your own server. For a dry run against Sparked, use its FHIR base and remove those four ids.
+- **Inferno suites start with two different servers** (checked Tue 8 Dec 2026). The AU Core v3.0.0-preview1 and AU PS 1.1.0-draft suites start with the Sparked server. The AU Core v1.0.0 and v2.0.0 suites and the AU PS 1.0.0 suite start with the HL7 AU reference server, `https://fhir.hl7.org.au/aucore/fhir/DEFAULT`, which Sparked does not run.
+  _What to do:_ Set the FHIR server input to your own server. For a dry run against Sparked with an older AU Core suite, put the Sparked FHIR base in **FHIR Endpoint**.
+- **AU PS suite inputs that trip up a first run** (checked Tue 8 Dec 2026). Pick a **Bundle Retrieval Method** first: with none, only the CapabilityStatement tests run. **Bundle ID** and **Patient ID** do not combine in one run: with both set, only the Bundle ID tests run. On Sparked, `GET Patient/$summary?identifier=...` answers 405, so a run with **Patient Identifier** fails at the first `$summary` test. The AU PS 1.0.0 suite's default server, fhir.hl7.org.au, has no `$summary` and no AU PS Bundles. The published example "Joyce 07 November 2024" (`aups-referral-endoconsult-autogen`) fails Bundle validation on defects in the example itself (an `example.com` identifier system and the IG Publisher signature), not on your system.
+  _What to do:_ For `$summary` on Sparked, use **Patient ID** (for example `hennessy-billy`). For the AU PS 1.0.0 suite, switch the server to Sparked or use the **Bundle URL** method, for example `https://hl7.org.au/fhir/ps/1.1.0-draft/Bundle-aups-basicsummary.json`, which runs with no failures.
+- **AU Core failures to expect in a dry run against Sparked** (checked Tue 8 Dec 2026). Runs against Sparked on 8 Dec 2026 failed these tests, all on the server's side or its test data: 1.1.02 in every AU Core suite (the CapabilityStatement lists format codes such as `html/json` that are not mime types); v2.0.0 1.23.08 and v1.0.0 1.20.08 (the Organization ABN identifier type code is unknown to the code system version these suites check against); v1.0.0 1.21.06 (the same for the Practitioner qualification code `AHPRA`); v3.0.0-preview1 SHOULD tests 1.14.11 and 1.17.13 (search by a DVA patient's identifier: no patient with a DVA number has a Composition or DocumentReference).
+  _What to do:_ Expect these when you point a suite at Sparked; against your own server, the same tests report on your system.
+- **Test data fixes merged on 7 Dec are not loaded this week** (checked Tue 8 Dec 2026). The terminology fixes merged to hl7au/au-fhir-test-data on 7 Dec 2026 ([pull request 251](https://github.com/hl7au/au-fhir-test-data/pull/251)) are not on the Sparked server: the change freeze holds the data as loaded on 3 Dec.
+  _What to do:_ They load after the freeze ends on Fri 11 Dec 2026. Until then, the files at the commits in [Test data and identifiers](#test-data-and-identifiers) match the server.
 - **Inferno sessions are open to anyone with the link** (checked Sat 21 Nov 2026). Session URLs need no login, results stay for about nine weeks, and resources the tests fetch from your server are kept with the session.
   _What to do:_ Point Inferno only at servers holding synthetic data, and share session links only with people you want to see the results.
 
@@ -217,11 +210,11 @@ From Fri 4 Dec 2026, 17:00 AEDT to Fri 11 Dec 2026, 17:00 AEDT, the following st
 
 - Sparked FHIR server: no configuration changes, IG loads or test data reloads
 - Inferno (inferno.hl7.org.au): no new release; the test kits stay at the versions in the Inferno section of the participant guide
-- Sparked development terminology server (tx.dev.hl7.org.au): the nightly content preload is paused
+- Sparked development terminology server (tx.dev.hl7.org.au): no new content is published; the nightly preload still runs at 02:00 AEDT and reloads the same content
 
 ## Help
 
-- [Zulip: #australia > Sparked FHIR Server](https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server): The Sparked FHIR server, sandboxes and the test data on it
+- [Zulip: #australia > Sparked FHIR Server](https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server): The Sparked FHIR server and the test data on it
 - [Zulip: #australia > AU Core Track - Melbourne FHIR Connectathon #28](https://chat.fhir.org/#narrow/channel/179173-australia/topic/AU.20Core.20Track.20-.20Melbourne.20FHIR.20Connectathon.20.2328): AU Core track questions
 - [Zulip: #australia > AU eRequesting Track - Melbourne FHIR Connectathon #28](https://chat.fhir.org/#narrow/channel/179173-australia/topic/AU.20eRequesting.20Track.20-.20Melbourne.20FHIR.20Connectathon.20.2328): AU eRequesting track questions, including which server the track uses
 - [Zulip: #australia > AU Patient Summary Track - Melbourne FHIR Connectathon #28](https://chat.fhir.org/#narrow/channel/179173-australia/topic/AU.20Patient.20Summary.20Track.20-.20Melbourne.20FHIR.20Connectathon.20.2328): AU Patient Summary track questions
