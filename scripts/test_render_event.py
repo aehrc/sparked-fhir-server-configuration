@@ -72,6 +72,67 @@ class ManifestTests(unittest.TestCase):
             r.validate_manifest(bad, path)
 
 
+class SharedSmartClientTests(unittest.TestCase):
+    CLIENT = {
+        "server": "sparked",
+        "client_id": "event-client",
+        "name": "Event client (shared, read-only)",
+        "scopes": "launch/patient openid fhirUser patient/*.read",
+        "redirect_uris": ["https://app.example.org/", "http://localhost:3000/callback"],
+        "login_user": "event-user",
+        "password_distribution": "on the venue slides",
+        "launch_patient": "baratz-toni",
+        "notes": ["Writes are refused."],
+        "request_another": "Ask on Zulip for another client.",
+        "last_checked": "2026-12-09",
+    }
+
+    def with_client(self, **changes) -> tuple[Path, dict]:
+        path, manifest = first_manifest()
+        variant = copy.deepcopy(manifest)
+        variant["shared_smart_client"] = {**self.CLIENT, **changes}
+        return path, variant
+
+    def test_client_renders_under_auth_recipes(self):
+        path, manifest = self.with_client()
+        r.validate_manifest(manifest, path)
+        guide = r.render_guide(manifest)
+        _, _, auth = guide.partition("## Auth recipes")
+        auth, _, _ = auth.partition("\n## ")
+        self.assertIn("### Shared SMART App Launch client", auth)
+        self.assertIn("`event-client`", auth)
+        self.assertIn("`http://localhost:3000/callback`", auth)
+        self.assertIn("`event-user`. The password is on the venue slides.", auth)
+        self.assertIn("`patient` is `baratz-toni`", auth)
+        self.assertIn("- Writes are refused.", auth)
+        self.assertIn("Ask on Zulip for another client.", auth)
+
+    def test_no_client_renders_nothing(self):
+        _, manifest = first_manifest()
+        bare = copy.deepcopy(manifest)
+        bare.pop("shared_smart_client", None)
+        self.assertNotIn("### Shared SMART App Launch client", r.render_guide(bare))
+
+    def test_client_server_must_be_a_server_with_smart(self):
+        path, manifest = self.with_client(server="no-such-server")
+        with self.assertRaisesRegex(r.ManifestError, "server 'no-such-server' is not a server id"):
+            r.validate_manifest(manifest, path)
+        path, manifest = self.with_client(server="hl7au-reference")
+        with self.assertRaisesRegex(r.ManifestError, "has no smart block"):
+            r.validate_manifest(manifest, path)
+
+    def test_redirect_uris_are_https_or_localhost(self):
+        path, manifest = self.with_client(redirect_uris=["http://app.example.org/"])
+        with self.assertRaisesRegex(r.ManifestError, "redirect_uris"):
+            r.validate_manifest(manifest, path)
+
+    def test_launch_patient_is_a_bare_id(self):
+        """The token's patient claim must be a bare id (SMART App Launch)."""
+        path, manifest = self.with_client(launch_patient="Patient/baratz-toni")
+        with self.assertRaisesRegex(r.ManifestError, "launch_patient"):
+            r.validate_manifest(manifest, path)
+
+
 class RenderingTests(unittest.TestCase):
     def test_unknown_placeholder_fails(self):
         with self.assertRaisesRegex(r.ManifestError, "no.such.key"):

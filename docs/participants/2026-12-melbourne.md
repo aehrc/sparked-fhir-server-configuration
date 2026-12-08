@@ -2,7 +2,7 @@
 
 <!-- Generated from events/2026-12-melbourne.yaml by scripts/render_event.py. Do not edit by hand: change the manifest or events/templates/, then re-render. -->
 
-_Facts in this guide were last checked on Tue 8 Dec 2026._
+_Facts in this guide were last checked on Wed 9 Dec 2026._
 
 This guide covers the services the Sparked program runs for the event: the Sparked FHIR server, the hosted Inferno test kits and the terminology servers. For the agenda, tracks and venue, see the [event page](https://confluence.hl7.org/pages/viewpage.action?pageId=494872196).
 
@@ -144,7 +144,27 @@ The Sparked server's discovery documents ([SMART configuration](https://smile.sp
 curl -s 'https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient?_count=5'
 ```
 
-Sandboxes are not offered at this event, so the Sparked server has no client for you to authenticate with. The shared data needs no login.
+Sandboxes are not offered at this event, so there are no sandbox clients. Reading the shared data needs no login.
+
+### Shared SMART App Launch client
+
+For this event the Sparked FHIR Server (aucore) has one shared SMART App Launch client, "HL7 AU Connectathon Dec 2026 (shared, read-only)", that any participant's app may use. Checked Wed 9 Dec 2026.
+
+- **Client id**: `connectathon-2026-12`, a public client: no secret, PKCE `S256` required.
+- **SMART configuration**: `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`
+- **FHIR base** (the `aud` parameter): `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT`
+- **Grant types**: `authorization_code`, `refresh_token`
+- **Scopes registered**: `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read`
+- **Scope to ask for** (standalone patient launch): `launch/patient openid fhirUser patient/*.read`
+- **Redirect URIs** (exactly these): `https://smartforms.csiro.au/`, `https://stage.cvdrisk-i.org.au`, `https://stage.cvdrisk-i.org.au/`, `http://localhost:3000/`, `http://localhost:3000/callback`, `http://localhost:8080/`, `http://localhost:4200/`
+- **Login user**: `connectathon-user`. The password is on the venue slides. If you cannot see them, ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)) and the Sparked team sends it to you by Zulip direct message. Please do not post it in a Zulip channel.
+- **In the token**: `patient` is `baratz-toni` and `fhirUser` names `Practitioner/guthrie-aaron`.
+- **Token lifetimes**: access token 1 hour, refresh token 24 hours.
+- The first sign-in shows a consent screen; your approval is remembered after that.
+- Read-only: the shared `DEFAULT` partition refuses writes with or without a token. CSIRO Smart Forms renders and pre-populates questionnaires with this client but cannot save a QuestionnaireResponse.
+- With a token, reads of `StructureDefinition`, `SearchParameter` and `Questionnaire` answer 403, although the same reads work without a token. Fetch those without the token.
+
+**Need another redirect URI, or a client of your own?** Ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)), the fastest route during the event, or open a [SMART App Client Registration](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=05-smart-app-registration.yml) issue on this repository. The Sparked team registers clients by hand, so allow some time. The issue form registers a client only; ask on Zulip if you also need a login user.
 
 ### Testing your own server in Inferno: bearer token or custom header
 
@@ -169,10 +189,8 @@ Each suite's FHIR server input (**FHIR Endpoint** in AU Core, **FHIR Server Base
 
 Each issue below was last checked on the date shown.
 
-- **The jwks_uri in SMART discovery redirects to a sign-in page** (checked Sat 21 Nov 2026). `jwks_uri` in `.well-known/smart-configuration` (`/aucore/smartauth/.well-known/jwks.json`) answers 302 to `/aucore/smartauth/signin`, so a client that follows it cannot check id_token signatures.
-  _What to do:_ Use the `jwks_uri` from the OpenID configuration instead: `https://smile.sparked-fhir.com/aucore/smartauth/jwk`.
-- **SMART discovery lives under the FHIR base, not under smartauth** (checked Sat 21 Nov 2026). `/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page. Older Sparked handouts gave that address.
-  _What to do:_ Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`.
+- **SMART discovery lives under the FHIR base, not under smartauth** (checked Wed 9 Dec 2026). `/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page, and so does `/aucore/smartauth/authorize` (without `oauth/`). Older Sparked handouts gave those addresses.
+  _What to do:_ Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`, and the endpoints it lists (authorize: `https://smile.sparked-fhir.com/aucore/smartauth/oauth/authorize`).
 - **An unversioned profile resolves to the newest load** (checked Tue 8 Dec 2026). On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` uses the most recently loaded version, 3.0.0-preview1, and an unversioned AU PS canonical such as `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient` uses 1.1.0-draft. A resource's own unversioned `meta.profile` resolves the same way, even when the `profile` parameter is pinned.
   _What to do:_ Add the version to the canonical (`...au-core-patient|3.0.0-ballot1`, `...au-ps-patient|1.0.0`) when you want another loaded version.
 - **$validate without a profile checks base FHIR only** (checked Sat 21 Nov 2026). The server does not apply AU Core profiles by default; a request without `profile` reports base FHIR R4 issues only.

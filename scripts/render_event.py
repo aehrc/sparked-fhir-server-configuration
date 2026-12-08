@@ -164,6 +164,18 @@ def validate_manifest(manifest: dict, path: Path) -> None:
                     "is not a server id"
                 )
 
+    client = manifest.get("shared_smart_client")
+    if client:
+        host = next((s for s in manifest["servers"] if s["id"] == client["server"]), None)
+        if host is None:
+            problems.append(
+                f"shared_smart_client: server {client['server']!r} is not a server id"
+            )
+        elif not host.get("smart"):
+            problems.append(
+                f"shared_smart_client: server {client['server']!r} has no smart block"
+            )
+
     if sandbox["status"] == "open" and not manifest["sandbox"]["url"]:
         problems.append("an open sandbox needs a url")
     if manifest["status_page"]["public"] and not manifest["status_page"]["url"]:
@@ -273,6 +285,7 @@ def build_context(manifest: dict, access_code: str | None = None) -> dict[str, s
         [s["last_checked"] for s in manifest["servers"]]
         + [i["last_checked"] for i in manifest["known_issues"]]
         + [o["last_checked"] for o in manifest.get("not_on_sparked", [])]
+        + [c["last_checked"] for c in [manifest.get("shared_smart_client")] if c]
     )
 
     ctx: dict[str, str] = {
@@ -365,6 +378,7 @@ def build_context(manifest: dict, access_code: str | None = None) -> dict[str, s
         f"- [{h['name']}]({h['url']}): {h['use_for']}" for h in manifest["help"]
     )
     ctx["other_endpoints"] = other_endpoints(manifest)
+    ctx["shared_smart_client"] = shared_smart_client(manifest)
 
     # Sandbox text: the slots of the partial for the current status, which
     # may include the shared partials (the self-serve plan, and the auth
@@ -415,6 +429,53 @@ def other_endpoints(manifest: dict) -> str:
             f"{entry['server_name']}, checked {fmt_date(_date(entry['last_checked']))}. "
             f"{entry['note']}"
         )
+    return "\n".join(lines)
+
+
+def shared_smart_client(manifest: dict) -> str:
+    """The Auth recipes subsection for the event's shared SMART App Launch
+    client, or nothing when the manifest has none. The login password is never
+    in the manifest; password_distribution says where to get it."""
+    client = manifest.get("shared_smart_client")
+    if not client:
+        return ""
+    server = next(s for s in manifest["servers"] if s["id"] == client["server"])
+    lines = [
+        "### Shared SMART App Launch client",
+        "",
+        f"For this event the {server['name']} has one shared SMART App Launch client, "
+        f"\"{client['name']}\", that any participant's app may use. Checked "
+        f"{fmt_date(_date(client['last_checked']))}.",
+        "",
+        f"- **Client id**: `{client['client_id']}`, a public client: no secret, PKCE `S256` required.",
+        f"- **SMART configuration**: `{server['smart']['configuration']}`",
+        f"- **FHIR base** (the `aud` parameter): `{server['fhir_base']}`",
+    ]
+    if client.get("grant_types"):
+        lines.append(
+            "- **Grant types**: " + ", ".join(f"`{g}`" for g in client["grant_types"])
+        )
+    lines.append(f"- **Scopes registered**: `{client['scopes']}`")
+    if client.get("example_scope"):
+        lines.append(f"- **Scope to ask for** (standalone patient launch): `{client['example_scope']}`")
+    lines.append(
+        "- **Redirect URIs** (exactly these): "
+        + ", ".join(f"`{uri}`" for uri in client["redirect_uris"])
+    )
+    lines.append(
+        f"- **Login user**: `{client['login_user']}`. The password is {client['password_distribution']}."
+    )
+    context = []
+    if client.get("launch_patient"):
+        context.append(f"`patient` is `{client['launch_patient']}`")
+    if client.get("fhir_user"):
+        context.append(f"`fhirUser` names `{client['fhir_user']}`")
+    if context:
+        lines.append("- **In the token**: " + " and ".join(context) + ".")
+    if client.get("token_lifetimes"):
+        lines.append(f"- **Token lifetimes**: {client['token_lifetimes']}")
+    lines.extend(f"- {note}" for note in client.get("notes", []))
+    lines.extend(["", client["request_another"]])
     return "\n".join(lines)
 
 
@@ -735,6 +796,8 @@ def check_links(manifest: dict) -> int:
     text = render_guide(manifest)
     smart = next((s.get("smart") for s in manifest["servers"] if s.get("smart")), {}) or {}
     post_only = {smart.get("token"), smart.get("authorize")}
+    # Redirect URIs are app callbacks registered on the client, not pages.
+    callbacks = set((manifest.get("shared_smart_client") or {}).get("redirect_uris", []))
     # A FHIR base answers GET with 400; its CapabilityStatement is the check.
     fhir_bases = (
         {s["fhir_base"] for s in manifest["servers"]}
@@ -751,6 +814,9 @@ def check_links(manifest: dict) -> int:
     for url in urls:
         if url in post_only or "$validate" in url:
             print(f"SKIP  {url}  (POST or browser endpoint)")
+            continue
+        if url in callbacks:
+            print(f"SKIP  {url}  (redirect URI of the shared SMART client)")
             continue
         fetch = url.split("#", 1)[0]
         if fetch in fhir_bases:

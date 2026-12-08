@@ -21,7 +21,7 @@ Add a **new row** in the participant capability table for the Sparked Dev FHIR S
 
 **Smart App Host:** Yes
 
-**Registration required:** Not to read. Reads, searches, `$validate` and `$summary` on `DEFAULT` need no login. For a writable space with its own clients, see the sandboxes in the participant guide.
+**Registration required:** Not to read. Reads, searches, `$validate` and `$summary` on `DEFAULT` need no login. For SMART App Launch at the December 2026 event, use the shared read-only client `connectathon-2026-12` (see the participant guide); no registration is needed for the redirect URIs it already has.
 
 **Connection Details:**
 
@@ -29,14 +29,14 @@ Endpoint: https://smile.sparked-fhir.com/aucore/fhir/DEFAULT
 
 Anonymous access (no auth): Read and search AU Core test data only. No write capability.
 
-SMART on FHIR (with authorization): Read on the shared `DEFAULT` partition, which is read-only for participants with or without a token. The writable space for the December 2026 event is an event sandbox, with its own FHIR base URL, clients and login user; the participant guide says whether and when sandboxes are open.
+SMART on FHIR (with authorization): Read on the shared `DEFAULT` partition, which is read-only for participants with or without a token. For the December 2026 event there is one shared, read-only SMART App Launch client, `connectathon-2026-12`, with the shared login user `connectathon-user` (password on the venue slides or by Zulip direct message from the Sparked team). Sandboxes are not offered at this event, so there is nowhere on the Sparked server to write.
 
 Participant guide: https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md
 
 SMART Endpoints:
 - Authorize: https://smile.sparked-fhir.com/aucore/smartauth/oauth/authorize
 - Token: https://smile.sparked-fhir.com/aucore/smartauth/oauth/token
-- Well-Known: https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration
+- SMART configuration: https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration
 
 Questions: the Sparked FHIR Server topic on Zulip, https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server
 
@@ -58,7 +58,7 @@ Copy the content below into the new page:
 
 The Sparked Dev FHIR Server (`smile.sparked-fhir.com`) supports SMART on FHIR for connecting third-party applications. This is a separate system from the HL7 AU Reference Server (`fhir.hl7.org.au`).
 
-This page describes how to register your SMART App client and connect to the Sparked Dev FHIR Server. For the December 2026 Melbourne connectathon, start with the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md): each event sandbox (the guide gives their status) comes with its own clients and login user, with no registration below needed.
+This page describes how to register your SMART App client and connect to the Sparked Dev FHIR Server. For the December 2026 Melbourne connectathon, start with the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md): sandboxes are not offered, and the shared event client `connectathon-2026-12` (below) needs no registration.
 
 ## Key Endpoints
 
@@ -81,7 +81,7 @@ This page describes how to register your SMART App client and connect to the Spa
 
 **SMART on FHIR (with authentication):**
 - Read on `DEFAULT`, which is read-only for participants with or without a token
-- Write only in your own space: an event sandbox (see the participant guide), or a tenant an admin sets up on request outside events
+- Write only in your own space: a tenant an admin sets up on request outside events (there are no sandboxes at the December 2026 event)
 - Requires registered SMART client
 - User login and scope approval required (for SMART App Launch)
 
@@ -135,7 +135,7 @@ Permissions come from the **user** who logs in and authorizes the app (not the c
 - `FHIR_CAPABILITIES`: access to the CapabilityStatement
 - `FHIR_ACCESS_PARTITION_NAME: DEFAULT`: access to the DEFAULT partition
 
-Participant users cannot write to `DEFAULT`. For the December 2026 event, the login user comes with your sandbox; see the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md).
+Participant users cannot write to `DEFAULT`. For the December 2026 event, sign in with the shared read-only login user `connectathon-user`; see the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md#shared-smart-app-launch-client).
 
 ## SMART Capabilities
 
@@ -181,45 +181,47 @@ Email **sparked@csiro.au** with the following details:
 - Required scopes
 - Contact email
 
-### Option 3: Use a Pre-configured Connectathon Client
+### Option 3: Use the Shared Event Client (December 2026)
 
-These clients were handed out at earlier events. For the December 2026 event, clients come with a sandbox instead (see the participant guide); ask the Sparked team before relying on one of these.
+For the December 2026 connectathon (Wed 9 and Thu 10 Dec), any participant's app may use one shared, read-only SMART App Launch client. The `connectathon-app-01` to `connectathon-app-08` and `connectathon-backend-*` clients handed out at earlier events no longer exist.
 
-| Client ID | Type | Scopes |
-|-----------|------|--------|
-| `connectathon-app-01` through `connectathon-app-06` | SMART App Launch (read-only) | `launch/patient patient/*.read openid fhirUser offline_access` |
-| `connectathon-app-07`, `connectathon-app-08` | SMART App Launch (read-only: the write scope is still registered, but `DEFAULT` refuses writes) | `launch/patient patient/*.read patient/*.write openid fhirUser offline_access` |
-| `connectathon-backend-01` | Backend Service (read-only) | `system/*.read` |
+| Setting | Value |
+|---------|-------|
+| Client ID | `connectathon-2026-12` ("HL7 AU Connectathon Dec 2026 (shared, read-only)") |
+| Client type | Public: Authorization Code and Refresh Token, no secret, PKCE `S256` required |
+| SMART configuration | https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration |
+| Scopes registered | `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read` |
+| Scope to ask for | `launch/patient openid fhirUser patient/*.read` |
+| Redirect URIs (exactly) | `https://smartforms.csiro.au/`, `https://stage.cvdrisk-i.org.au`, `https://stage.cvdrisk-i.org.au/`, `http://localhost:3000/`, `http://localhost:3000/callback`, `http://localhost:8080/`, `http://localhost:4200/` |
+| Login user | `connectathon-user`; the password is on the venue slides, or ask the Sparked team for it by Zulip direct message |
+| In the token | `patient` is `baratz-toni`; `fhirUser` names `Practitioner/guthrie-aaron` |
+| Token lifetimes | Access 1 hour, refresh 24 hours |
 
-Pre-configured SMART App Launch clients support these redirect URIs:
-- `http://localhost:3000/callback`
-- `http://localhost:8080/callback`
-- `http://localhost:9090/callback`
-- `https://inferno.healthit.gov/suites/custom/smart/redirect`
+The first sign-in shows a consent screen; your approval is remembered after that. Writes to `DEFAULT` are refused, so CSIRO Smart Forms renders and pre-populates questionnaires with this client but cannot save a QuestionnaireResponse. With a token, `StructureDefinition`, `SearchParameter` and `Questionnaire` reads answer 403, although the same reads work without a token.
 
-Ask the Sparked team which client ID has been assigned to you.
+For another redirect URI, ask in the [Sparked FHIR Server topic on Zulip](https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server) (faster during the event) or use Option 1. The issue form registers a client only, not a login user.
 
 ## Registered SMART App Clients
 
-Clients that have been registered for the connectathon:
+Clients registered for the December 2026 connectathon:
 
-| Client ID | Application | Contact | Type | Scopes |
-|-----------|-------------|---------|------|--------|
-| `smartforms` | CSIRO Smart Forms | john.grimes@csiro.au | Backend Service | `system/*.* patient/*.* user/*.*` |
+| Client ID | Application | Type | Scopes |
+|-----------|-------------|------|--------|
+| `connectathon-2026-12` | Shared event client (any participant's app) | SMART App Launch (read-only) | `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read` |
 
 *(This table will be updated as new clients are registered)*
 
 ## What You'll Receive
 
-When you register (or are assigned a pre-configured client), the Sparked team will provide:
+When you register a client of your own, the Sparked team will provide:
 
 **For SMART App Launch clients:**
-- Client ID (e.g., `connectathon-app-03`)
+- Client ID (e.g., `my-smart-app`)
 - User credentials (username + password) for logging in during the authorization flow
 - Endpoint URLs (or discover them via `.well-known/smart-configuration`)
 
 **For Backend Service clients:**
-- Client ID (e.g., `connectathon-backend-01`)
+- Client ID (e.g., `my-backend`)
 - Client Secret
 - Endpoint URLs
 
@@ -268,11 +270,11 @@ curl -X POST https://smile.sparked-fhir.com/aucore/smartauth/oauth/token \
   -d code_verifier="$CODE_VERIFIER"
 ```
 
-8. Use the access token to access FHIR resources:
+8. The token response carries `access_token`, `id_token` and `patient`, the bare id of the patient in context (`baratz-toni` for `connectathon-user`). Use the access token to read FHIR resources:
 
 ```bash
 curl -H "Authorization: Bearer ACCESS_TOKEN" \
-  https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient
+  https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/Patient/PATIENT_ID
 ```
 
 ### Backend Service Flow
@@ -301,7 +303,9 @@ curl -H "Authorization: Bearer ACCESS_TOKEN" \
 | HTTP 403 "Access denied" with valid token | Check that your user account has the required permissions (see Scopes and Permissions above). For Backend Service clients, permissions are set automatically; contact the Sparked team if you still get 403. |
 | Token request returns HTML instead of JSON | You're hitting the login page. Use `/aucore/smartauth/oauth/token` not `/aucore/smartauth/signin` or `/aucore/smartauth/token`. |
 | Scopes granted but still 403 | For SMART App Launch clients, the logged-in user needs matching permissions. For Backend Service clients, permissions are automatic; contact the Sparked team if this persists. |
-| POST or PUT to `DEFAULT` returns 403 | Expected behavior. `DEFAULT` is read-only for participants, with or without a token. Write in your own sandbox or tenant. |
+| POST or PUT to `DEFAULT` returns 403 | Expected behavior. `DEFAULT` is read-only for participants, with or without a token. Write in your own tenant, or on your own server (there are no sandboxes at the December 2026 event). |
+| The token's `patient` reads `Patient/<id>` and reads answer 400 | The login user's patient launch context was stored with a `Patient/` prefix. Tell the Sparked team on Zulip; the context must be the bare id. |
+| `/aucore/smartauth/.well-known/smart-configuration` or `/aucore/smartauth/authorize` redirects to a sign-in page | Wrong paths. SMART discovery is under the FHIR base: `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`, and authorize is `/aucore/smartauth/oauth/authorize`. |
 | Can't find the token endpoint | The correct path is `/aucore/smartauth/oauth/token` (note the `/oauth/` segment). Check the `.well-known/smart-configuration` endpoint for the canonical URLs. |
 
 ## Resources

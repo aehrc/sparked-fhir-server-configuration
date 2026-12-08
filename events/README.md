@@ -77,6 +77,17 @@ EVENT_ACCESS_CODE=... python scripts/render_event.py --print-copy /path/outside/
 
 which refuses to write inside the repository.
 
+## A shared SMART App Launch client
+
+When an event has one SMART App Launch client that every participant's app
+may share, describe it in the optional `shared_smart_client` block: the server
+it is registered on, client id, scopes, the exact redirect URIs, the login
+user, a bare `launch_patient` id, notes and how to ask for another client. The
+guide renders it under Auth recipes; without the block it renders nothing.
+Like the access code, the login user's password never goes in this
+repository: `password_distribution` says where participants get it (for
+2026-12-melbourne, the venue slides or a Zulip direct message).
+
 ## Statuses that change the guide
 
 - `sandbox.status`: `planned` until the go/no-go, then `open` (self-serve at

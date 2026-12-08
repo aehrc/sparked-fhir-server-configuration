@@ -150,6 +150,39 @@ def build_authorities(permission_level: str = "read-only",
 # Payload Builder
 # =============================================================================
 
+def patient_context_id(patient_id: str) -> str:
+    """The resourceId to store for a user's "patient" launch context: the bare
+    Patient id, with any leading "Patient/" removed.
+
+    Smile CDR copies this value verbatim into the token response's `patient`
+    claim, and SMART App Launch requires that claim to be the bare id (apps
+    build `Patient/{patient}` from it). Stored as "Patient/hennessy-billy",
+    the token said `"patient": "Patient/hennessy-billy"` and every app's read
+    of Patient/Patient/hennessy-billy answered HTTP 400; stored bare, the token
+    said `"patient": "baratz-toni"` and the read worked (aucore, 9 Dec 2026).
+    aehrc/sparked-sandbox stores its patient context bare for the same reason.
+    """
+    patient_id = patient_id.strip()
+    if patient_id.startswith("Patient/"):
+        patient_id = patient_id[len("Patient/"):]
+    if not patient_id or "/" in patient_id:
+        raise ValueError(
+            f"patient launch context must be a Patient id or Patient/<id>, got {patient_id!r}"
+        )
+    return patient_id
+
+
+def practitioner_context_id(practitioner_id: str) -> str:
+    """The resourceId to store for a user's "practitioner" launch context:
+    "Practitioner/<id>". Unlike the patient context it keeps its type, because
+    module-config/smart-post-authorize.js sets fhirUser to
+    <audience>/<this value> when a launch names no practitioner."""
+    practitioner_id = practitioner_id.strip()
+    if "/" in practitioner_id:
+        return practitioner_id
+    return f"Practitioner/{practitioner_id}"
+
+
 def build_user_payload(
     username: str,
     password: str,
@@ -172,7 +205,9 @@ def build_user_payload(
         permission_level: "read-only", "read-write", or "superuser".
         practitioner_id: FHIR Practitioner resource ID for launch context
                          (e.g., "guthrie-aaron"). Used for EHR launch.
-        patient_id: FHIR Patient resource ID for default patient launch context.
+        patient_id: FHIR Patient resource ID for default patient launch context
+                    (e.g., "baratz-toni"; a leading "Patient/" is removed,
+                    because the token's patient claim must be the bare id).
         tenant: Partition name(s) the user may access (comma-separated).
     """
     payload = {
@@ -197,12 +232,12 @@ def build_user_payload(
     if practitioner_id:
         launch_contexts.append({
             "contextType": "practitioner",
-            "resourceId": f"Practitioner/{practitioner_id}" if "/" not in practitioner_id else practitioner_id,
+            "resourceId": practitioner_context_id(practitioner_id),
         })
     if patient_id:
         launch_contexts.append({
             "contextType": "patient",
-            "resourceId": f"Patient/{patient_id}" if "/" not in patient_id else patient_id,
+            "resourceId": patient_context_id(patient_id),
         })
 
     if launch_contexts:
@@ -410,6 +445,10 @@ class SmartUserManager:
             data = json.load(f)
 
         users = data.get("users", [])
+        # Refuse a malformed patient id before the first user is created.
+        for user_def in users:
+            if user_def.get("patientId"):
+                patient_context_id(user_def["patientId"])
         summary = UserSummary(
             total=len(users),
             dry_run=self.dry_run,
@@ -551,7 +590,9 @@ def main():
     parser.add_argument("--practitioner-id",
                         help="Practitioner resource ID for EHR launch context (e.g., guthrie-aaron)")
     parser.add_argument("--patient-id",
-                        help="Patient resource ID for default patient launch context")
+                        help="Patient resource ID for default patient launch context "
+                             "(e.g., baratz-toni; stored as the bare id, a leading "
+                             "Patient/ is removed)")
 
     # Node/module options
     parser.add_argument("--node", default=DEFAULT_NODE_ID,

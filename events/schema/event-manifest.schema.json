@@ -305,6 +305,84 @@
         }
       }
     },
+    "shared_smart_client": {
+      "description": "Optional. One SMART App Launch client that every participant's app may share on a server for this event, with a shared login user. The guide renders it under Auth recipes; without this key it renders nothing. Never put the login password here: password_distribution says where participants get it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "server",
+        "client_id",
+        "name",
+        "scopes",
+        "redirect_uris",
+        "login_user",
+        "password_distribution",
+        "request_another",
+        "last_checked"
+      ],
+      "properties": {
+        "server": {
+          "description": "The id of the entry in servers the client is registered on; its smart block supplies the discovery URL.",
+          "type": "string",
+          "minLength": 1
+        },
+        "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+        "name": { "type": "string", "minLength": 1 },
+        "grant_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["authorization_code", "refresh_token", "client_credentials"] }
+        },
+        "scopes": {
+          "description": "The scopes registered on the client, space-separated, as the token endpoint accepts them.",
+          "type": "string",
+          "minLength": 1
+        },
+        "example_scope": {
+          "description": "A scope request that works for a standalone patient launch, shown to participants.",
+          "type": "string",
+          "minLength": 1
+        },
+        "redirect_uris": {
+          "description": "Exactly the redirect URIs registered on the client; https, or http on localhost.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^(https://[^\\s]+|http://localhost(:[0-9]+)?(/[^\\s]*)?)$" }
+        },
+        "login_user": { "type": "string", "minLength": 1 },
+        "password_distribution": {
+          "description": "Where participants get the login password, completing the sentence \"The password is ...\". The password itself never goes in this public file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "launch_patient": {
+          "description": "The Patient id the login user's patient launch context names (the token's patient on a standalone launch).",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]{1,64}$"
+        },
+        "fhir_user": {
+          "description": "The resource the token's fhirUser names, as Practitioner/<id> or Patient/<id>.",
+          "type": "string",
+          "pattern": "^(Patient|Practitioner)/[A-Za-z0-9.-]{1,64}$"
+        },
+        "token_lifetimes": {
+          "description": "Access and refresh token lifetimes, as participant text.",
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "description": "Participant-facing facts about the client, one bullet each.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "request_another": {
+          "description": "How a participant asks for a client of their own (another redirect URI, a backend service).",
+          "type": "string",
+          "minLength": 1
+        },
+        "last_checked": { "$ref": "#/$defs/date" }
+      }
+    },
     "known_issues": {
       "type": "array",
       "items": {

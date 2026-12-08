@@ -317,17 +317,47 @@ help:
     url: https://github.com/aehrc/sparked-fhir-server-configuration/issues
     use_for: A bug in the Sparked FHIR server configuration
 
+# The shared SMART App Launch client registered on aucore on 9 Dec 2026 for
+# the event, and its shared login user. Checked end to end that night with
+# PKCE: sign-in, consent, code, token (scope "launch/patient patient/*.read
+# openid fhirUser", patient baratz-toni, id_token present), then
+# Patient/baratz-toni and Observation?patient=baratz-toni with the token.
+# The password never goes in this public file. Further per-app clients are
+# registered by an operator (docs/SMART-APP-REGISTRATION.md, Connectathon
+# Quick Start).
+shared_smart_client:
+  server: sparked
+  client_id: connectathon-2026-12
+  name: HL7 AU Connectathon Dec 2026 (shared, read-only)
+  grant_types: [authorization_code, refresh_token]
+  scopes: "launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read"
+  example_scope: "launch/patient openid fhirUser patient/*.read"
+  redirect_uris:
+    - https://smartforms.csiro.au/
+    - https://stage.cvdrisk-i.org.au
+    - https://stage.cvdrisk-i.org.au/
+    - http://localhost:3000/
+    - http://localhost:3000/callback
+    - http://localhost:8080/
+    - http://localhost:4200/
+  login_user: connectathon-user
+  password_distribution: "on the venue slides. If you cannot see them, ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)) and the Sparked team sends it to you by Zulip direct message. Please do not post it in a Zulip channel"
+  launch_patient: baratz-toni
+  fhir_user: Practitioner/guthrie-aaron
+  token_lifetimes: access token 1 hour, refresh token 24 hours.
+  notes:
+    - "The first sign-in shows a consent screen; your approval is remembered after that."
+    - "Read-only: the shared `DEFAULT` partition refuses writes with or without a token. CSIRO Smart Forms renders and pre-populates questionnaires with this client but cannot save a QuestionnaireResponse."
+    - "With a token, reads of `StructureDefinition`, `SearchParameter` and `Questionnaire` answer 403, although the same reads work without a token. Fetch those without the token."
+  request_another: "**Need another redirect URI, or a client of your own?** Ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)), the fastest route during the event, or open a [SMART App Client Registration](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=05-smart-app-registration.yml) issue on this repository. The Sparked team registers clients by hand, so allow some time. The issue form registers a client only; ask on Zulip if you also need a login user."
+  last_checked: "2026-12-09"
+
 known_issues:
-  - id: smart-jwks-redirect
-    title: The jwks_uri in SMART discovery redirects to a sign-in page
-    detail: "`jwks_uri` in `.well-known/smart-configuration` (`/aucore/smartauth/.well-known/jwks.json`) answers 302 to `/aucore/smartauth/signin`, so a client that follows it cannot check id_token signatures."
-    workaround: "Use the `jwks_uri` from the OpenID configuration instead: `https://smile.sparked-fhir.com/aucore/smartauth/jwk`."
-    last_checked: "2026-11-21"
   - id: smartauth-discovery-path
     title: SMART discovery lives under the FHIR base, not under smartauth
-    detail: "`/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page. Older Sparked handouts gave that address."
-    workaround: "Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`."
-    last_checked: "2026-11-21"
+    detail: "`/aucore/smartauth/.well-known/smart-configuration` redirects to the sign-in page, and so does `/aucore/smartauth/authorize` (without `oauth/`). Older Sparked handouts gave those addresses."
+    workaround: "Use `<FHIR base>/.well-known/smart-configuration`, for example `https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration`, and the endpoints it lists (authorize: `https://smile.sparked-fhir.com/aucore/smartauth/oauth/authorize`)."
+    last_checked: "2026-12-09"
   - id: unversioned-profile
     title: An unversioned profile resolves to the newest load
     detail: "On Sparked, `$validate?profile=http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient` uses the most recently loaded version, 3.0.0-preview1, and an unversioned AU PS canonical such as `http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient` uses 1.1.0-draft. A resource's own unversioned `meta.profile` resolves the same way, even when the `profile` parameter is pinned."

@@ -15,7 +15,7 @@ body:
         - **SMART App Launch**: For interactive apps (EHR launch, standalone launch). Public client with PKCE, no secret required.
         - **Backend Service**: For system-to-system integration (no user interaction). Confidential client with auto-generated secret.
 
-        **Coming to the HL7 Australia WGM and Melbourne FHIR Connectathon (8 to 10 December 2026)?** Read the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md) first. Each event sandbox (the guide gives their status) comes with its own writable FHIR base, clients and login user, with no need for this form.
+        **Coming to the HL7 Australia WGM and Melbourne FHIR Connectathon (8 to 10 December 2026)?** Read the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md) first. Sandboxes are not offered at this event. There is a shared, read-only SMART App Launch client, `connectathon-2026-12`, with a shared login user; the guide's [Shared SMART App Launch client](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md#shared-smart-app-launch-client) section lists its redirect URIs and scopes. If your app needs another redirect URI during the event, asking in the [Sparked FHIR Server topic on Zulip](https://chat.fhir.org/#narrow/channel/179173-australia/topic/Sparked.20FHIR.20Server) is faster than this form.
 
   - type: input
     id: client-id
@@ -162,9 +162,10 @@ body:
       label: Patient Resource ID (optional)
       description: |
         FHIR Patient resource ID to pre-select as the default patient launch context.
+        Give the bare id (for example `baratz-toni`), not `Patient/baratz-toni`.
         Only needed if your app requires a specific patient to be pre-loaded on login.
         For most apps, leave blank; the user selects the patient during the launch flow.
-      placeholder: "smith-john"
+      placeholder: "baratz-toni"
     validations:
       required: false
 

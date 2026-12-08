@@ -2,7 +2,7 @@
 
 Complete guide to registering SMART on FHIR / OIDC clients on the Sparked FHIR Server (SmileCDR).
 
-> **Coming to the HL7 Australia WGM and Melbourne FHIR Connectathon (8 to 10 December 2026)?** Read the [participant guide](participants/2026-12-melbourne.md) first. The shared `DEFAULT` partition is read-only for participants, and each event sandbox (the guide gives their status) comes with its own FHIR base URL, clients and login user, with no registration needed.
+> **Coming to the HL7 Australia WGM and Melbourne FHIR Connectathon (8 to 10 December 2026)?** Read the [participant guide](participants/2026-12-melbourne.md) first. Sandboxes are not offered at this event, and the shared `DEFAULT` partition is read-only for participants. For SMART App Launch, use the shared event client `connectathon-2026-12` with the login user `connectathon-user`: the guide's [Shared SMART App Launch client](participants/2026-12-melbourne.md#shared-smart-app-launch-client) section has the redirect URIs, the scopes and where to get the password. If your app needs another redirect URI, ask in the Sparked FHIR Server topic on Zulip or see [Connectathon Quick Start](#connectathon-quick-start).
 
 ## Key Endpoints
 
@@ -96,14 +96,10 @@ python scripts/register_smart_client.py \
   --client-name "My Backend Service" \
   --scopes "system/*.*"
 
-# Bulk register connectathon clients
-python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json
-
-# Dry run (preview only)
-python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json --dry-run
+# Dry run (preview only): add --dry-run to any command above
 ```
+
+Bulk mode (`--bulk --clients-file <file>`) exists, but never point it at `module-config/connectathon-clients.json`; see [Connectathon Quick Start](#connectathon-quick-start).
 
 ### Method 3: Via Admin Console (Manual)
 
@@ -123,37 +119,61 @@ Best for: One-off registrations, troubleshooting
 
 ## Connectathon Quick Start
 
-For connectathon events, pre-configured clients are available for quick distribution.
+There are no pre-registered per-participant clients. `connectathon-app-01` to `connectathon-app-08` and `connectathon-backend-*` from `module-config/connectathon-clients.json`, and the users in `module-config/connectathon-users.json`, were not re-seeded after the August 2026 rebuild, by decision ([sparkey-deploy-runbook.md](sparkey-deploy-runbook.md), "Do NOT seed"), and do not exist on aucore. **Never bulk-register either file**: their permissions have drifted from intent, and a bulk run would restore write access to the curated `DEFAULT` data. The `bulk-connectathon` mode of the Register SMART Clients workflow runs the same file, so do not use it either.
 
-### Option A: Bulk Register via GitHub Actions
+### The shared event client (December 2026)
 
-1. Go to **Actions** > **Register SMART Clients** > **Run workflow**
-2. Select mode: `bulk-connectathon`
-3. Enable **Dry Run** first to preview
-4. Run again with dry run disabled to register all 10 clients
-5. Distribute client IDs to participants:
-   - `connectathon-app-01` through `connectathon-app-08` (SMART App Launch, read-only)
-   - `connectathon-backend-01` (Backend Service, read-only). A participant who needs to write gets their own tenant or a sandbox (ADR 0001); there is no shared write-capable backend client.
+For the December 2026 connectathon (Wed 9 and Thu 10 Dec), aucore has one shared public client and one shared login user, created on 9 Dec 2026 and described to participants in the [participant guide](participants/2026-12-melbourne.md#shared-smart-app-launch-client).
 
-### Option B: Register via CLI
+| | |
+|---|---|
+| Client id | `connectathon-2026-12`, "HL7 AU Connectathon Dec 2026 (shared, read-only)" |
+| Client type | Public: grant types `authorization_code` and `refresh_token`, no secret, PKCE `S256` only |
+| Scopes | `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read` |
+| Partition | `DEFAULT` |
+| Redirect URIs (exactly) | `https://smartforms.csiro.au/`, `https://stage.cvdrisk-i.org.au`, `https://stage.cvdrisk-i.org.au/`, `http://localhost:3000/`, `http://localhost:3000/callback`, `http://localhost:8080/`, `http://localhost:4200/` |
+| Token lifetimes | Access token 1 hour, refresh token 24 hours |
+| Consent | A consent screen on the first login, then approvals are remembered |
+| Login user | `connectathon-user` (Smile stores it upper case; signing in with lower case works) |
+| User authorities | Read-only: `ROLE_FHIR_CLIENT`, `FHIR_CAPABILITIES`, `FHIR_ALL_READ`, `FHIR_OP_PATIENT_SUMMARY`, `FHIR_ACCESS_PARTITION_NAME` `DEFAULT` |
+| Launch contexts | practitioner `Practitioner/guthrie-aaron` (gives `fhirUser`), patient `baratz-toni` (a bare id) |
+
+The password is not in git: participants get it from the venue slides or by Zulip direct message from the Sparked team.
+
+Checked end to end with PKCE on 9 Dec 2026: sign-in, consent, code, then a token response (HTTP 200) with scope `launch/patient patient/*.read openid fhirUser`, `patient` `baratz-toni` and an `id_token`; `GET Patient/baratz-toni` answered 200 and `Observation?patient=baratz-toni` returned entries. `DEFAULT` stays read-only for participants with or without a token, so an app that writes (CSIRO Smart Forms saving a QuestionnaireResponse) cannot save there; rendering and pre-population work. A token user gets 403 on the non-partitionable types (`StructureDefinition`, `SearchParameter`, `Questionnaire`) that anonymous users can read ([smart-auth-config.md](smart-auth-config.md), measured 2026-11-30).
+
+The patient context must be a bare id: Smile copies it verbatim into the token's `patient` claim, and an app builds `Patient/{patient}` from it. `scripts/manage_smart_users.py` stores `--patient-id` bare (a leading `Patient/` is removed) and keeps `Practitioner/<id>` for the practitioner context, which `module-config/smart-post-authorize.js` turns into `fhirUser`.
+
+### Registering another client during the event
+
+Participants ask in the Sparked FHIR Server topic on Zulip (faster during the event) or through the **SMART App Client Registration** issue form ([Method 1](#method-1-via-github-issue-recommended)). The issue workflow registers the client only, never a login user, and does not keep a Backend Service client's secret: register a Backend Service client by hand, so the operator holds the secret and can send it by Zulip direct message.
+
+An operator registers by hand from a workstation on the CSIRO VPN (the admin JSON API answers only allowlisted addresses), one client at a time, dry run first:
 
 ```bash
-# Preview first
-python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json --dry-run
+export CSIRO_FHIR_AUTH_64="your_base64_credentials"
 
-# Register all
+# 1. Preview the client
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json
+  --client-type smart-app-launch \
+  --client-id <app-id> \
+  --client-name "<App name> (HL7 AU Connectathon Dec 2026)" \
+  --redirect-uris "https://app.example.org/callback,http://localhost:3000/callback" \
+  --scopes "launch launch/patient openid fhirUser offline_access patient/*.read" \
+  --dry-run
+
+# 2. Register it: the same command without --dry-run
+
+# 3. Only if the app needs a login user of its own: preview, then create
+python scripts/manage_smart_users.py \
+  --username <app-id>-user \
+  --permissions read-only \
+  --practitioner-id guthrie-aaron \
+  --patient-id baratz-toni \
+  --dry-run
 ```
 
-### Pre-configured Client Details
-
-All SMART App Launch connectathon clients come with:
-- **Scopes**: `launch/patient patient/*.read openid fhirUser offline_access`
-- **Redirect URIs**: `http://localhost:3000/callback`, `http://localhost:8080/callback`, `http://localhost:9090/callback`, `https://inferno.healthit.gov/suites/custom/smart/redirect`
-
-Participants who need custom redirect URIs or scopes should request a dedicated client via the issue template.
+During the event (the change freeze runs to Fri 11 Dec 2026, 17:00 AEDT) never run the bulk clients or users files, `--update-existing`, `--allow-default-write` or `scripts/sync_smart_auth.py`.
 
 ### Participant Handout
 
@@ -164,15 +184,21 @@ Sparked FHIR Server - SMART on FHIR Connection Details
 =======================================================
 
 FHIR Base URL:     https://smile.sparked-fhir.com/aucore/fhir/DEFAULT
+SMART config:      https://smile.sparked-fhir.com/aucore/fhir/DEFAULT/.well-known/smart-configuration
 Authorize URL:     https://smile.sparked-fhir.com/aucore/smartauth/oauth/authorize
 Token URL:         https://smile.sparked-fhir.com/aucore/smartauth/oauth/token
-Well-Known:        https://smile.sparked-fhir.com/aucore/smartauth/.well-known/openid-configuration
 
-Your Client ID:    connectathon-app-XX  (assigned to you)
-Client Secret:     Not needed (public client with PKCE)
-Scopes:            launch/patient patient/*.read openid fhirUser offline_access
+Client ID:         connectathon-2026-12  (shared, read-only)
+Client Secret:     Not needed (public client, PKCE S256)
+Scopes:            launch/patient openid fhirUser patient/*.read
+Redirect URIs:     https://smartforms.csiro.au/, https://stage.cvdrisk-i.org.au(/),
+                   http://localhost:3000/, http://localhost:3000/callback,
+                   http://localhost:8080/, http://localhost:4200/
+Login user:        connectathon-user  (password on the venue slides)
+Patient in token:  baratz-toni
 
-Need a custom client? Create a GitHub issue:
+Need another redirect URI? Ask in the Sparked FHIR Server topic on Zulip
+(#australia), or open a SMART App Client Registration issue:
 https://github.com/aehrc/sparked-fhir-server-configuration/issues/new/choose
 ```
 
@@ -209,6 +235,7 @@ Common mistakes with endpoint URLs:
 | Wrong | Correct |
 |-------|---------|
 | `/aucore/smartauth/authorize` | `/aucore/smartauth/oauth/authorize` |
+| `/aucore/smartauth/.well-known/smart-configuration` | `/aucore/fhir/DEFAULT/.well-known/smart-configuration` (under the FHIR base) |
 | `/aucore/smartauth/token` | `/aucore/smartauth/oauth/token` |
 | `/aucore/oauth/token` | `/aucore/smartauth/oauth/token` |
 | `/aucore/smart/token` | `/aucore/smartauth/oauth/token` |
@@ -254,24 +281,9 @@ All commands below require:
 export CSIRO_FHIR_AUTH_64="your_base64_credentials"
 ```
 
-### Connectathon Setup (Full)
+### Connectathon Setup
 
-Run these in order to prepare for a connectathon:
-
-```bash
-# 1. Register all pre-configured clients (or skip existing)
-python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json
-
-# 2. Update existing clients with correct permissions (if created before permissions were added)
-python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json \
-  --update-existing
-
-# 3. Create user accounts for SMART App Launch participants
-python scripts/manage_smart_users.py \
-  --bulk --users-file module-config/connectathon-users.json
-```
+Do not bulk-register `module-config/connectathon-clients.json` or `module-config/connectathon-users.json` (see [Connectathon Quick Start](#connectathon-quick-start)). Register an event's shared client and each further client one at a time, as below, dry run first.
 
 ### Register a Single Client
 
@@ -316,7 +328,7 @@ python scripts/manage_smart_users.py \
 
 ### Update Existing Client Permissions
 
-Use `--update-existing` to patch permissions onto clients that were created before permission mapping was added (or created manually via the admin console):
+Use `--update-existing` to patch permissions onto clients that were created before permission mapping was added (or created manually via the admin console). Never run it during an event freeze, and never with `module-config/connectathon-clients.json` against the live server (see [Connectathon Quick Start](#connectathon-quick-start)); the commands below show the syntax only:
 
 ```bash
 # Dry run first to preview changes
