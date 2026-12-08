@@ -10,6 +10,8 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/manage_smart_users.py'
+      - 'scripts/test_manage_smart_users.py'
       - '.github/workflows/validate-config.yml'
   push:
     branches:
@@ -22,6 +24,8 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/manage_smart_users.py'
+      - 'scripts/test_manage_smart_users.py'
       - '.github/workflows/validate-config.yml'
 
 # These jobs use no secrets and run on GitHub-hosted runners (free for public
@@ -44,6 +48,11 @@ jobs:
         run: |
           yamllint -d "{extends: default, rules: {line-length: {max: 200}, indentation: {spaces: 2}}}" module-config/*.yaml || true
           echo "✅ YAML syntax validation complete"
+
+      - name: SMART user script tests
+        # The payload manage_smart_users.py sends to Smile CDR, including the
+        # launch contexts that become the token's patient claim and fhirUser.
+        run: python3 scripts/test_manage_smart_users.py
 
       - name: Smile CDR mapped files are rendered and current
         # deploy/smilecdr/mapped-files.yaml is what the Argo CD Application
