@@ -59,8 +59,9 @@ cdrNodes:
     # simply every version installed above: instantiates is a conformance claim that
     # testers and tools take at face value. 2.1.0-draft and 3.0.0-ballot1 are still
     # installed but are not claimed, because Inferno no longer offers those suites.
-    # On an AU Core release, change these with the package specs above (ig-release
-    # runbook, Phase 2). Entries are space-separated canonicals, each with |version.
+    # On an AU Core release, change these only after the AU Core smoke run passes
+    # (ig-release runbook, step 7.1), not when the package is loaded. Entries are
+    # space-separated canonicals, each with |version.
     # Values are read when the endpoint starts, so a change takes effect on restart.
     extraEnvVars:
       - name: CAPABILITY_STATEMENT_INSTANTIATES
@@ -314,8 +315,8 @@ cdrNodes:
           # Adds CapabilityStatement.instantiates and implementationGuide from the
           # CAPABILITY_STATEMENT_* variables in this node's extraEnvVars above. The class
           # ships in the generator jar in customerlib. Proven on a local Smile 2026.05.R01
-          # shaped like this node: it applies to every tenant (DEFAULT and the sandbox
-          # partitions), and with the variables unset it changes nothing.
+          # shaped like this node: DEFAULT and a tenant partition both carry the claim,
+          # and with the variables unset it changes nothing.
           interceptor_bean_types: "au.org.hl7.fhir.conformance.ConformanceDeclarationInterceptor"
       package_registry:
         config:
