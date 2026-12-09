@@ -1104,6 +1104,20 @@ AU Core: `hl7au/au-fhir-core-inferno`. AU PS: `hl7au/au-ps-inferno`. Both defaul
   values are read when the endpoint starts, so the change lands with the pod roll that
   merging the PR causes; check `/metadata` after it. Claiming a version on load, before the
   run, would put an untested claim in front of every tester.
+- **Then, AU PS only: move the AU PS claim.** AU PS has no CapabilityStatement; aucore
+  claims the IPS Server CapabilityStatement (`...uv/ips/CapabilityStatement/ips-server|<IPS
+  version>` in `CAPABILITY_STATEMENT_INSTANTIATES`) plus the AU PS and IPS IGs
+  (`...au/fhir/ps/ImplementationGuide/hl7.fhir.au.ps|<version>` and
+  `...uv/ips/ImplementationGuide/hl7.fhir.uv.ips|<IPS version>` in
+  `CAPABILITY_STATEMENT_IMPLEMENTATION_GUIDES`), same variables as above. Run the new AU PS
+  suite with the stored Bundle and `Patient/<id>/$summary` groups and `bundle_id` cleared for
+  the `$summary` group (a session carries it forward, which omits that group). Once
+  `bundle_valid` passes for both and the CapabilityStatement group passes, raise a PR that
+  moves the AU PS IG entry to the new version and, if its `package.json` moves to another
+  `hl7.fhir.uv.ips`, re-check the ips-server SHALLs (`supportedProfile` for `Bundle-uv-ips`,
+  `Composition-uv-ips`, `Patient-uv-ips`) on `/metadata` and move both IPS entries with it.
+  Keep the AU PS entry on a version whose AU Core dependency is also the claimed AU Core
+  version. Name the Inferno session in the PR.
 
 <a id="step-7-2"></a>
 #### 7.2 Hand off the reference environments

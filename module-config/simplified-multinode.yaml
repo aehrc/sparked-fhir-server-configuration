@@ -50,24 +50,35 @@ cdrNodes:
         - type: s3
           bucket: examplebucket-fhir-aws
           path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz
-    # The AU Core conformance claim in /metadata, read by ConformanceDeclarationInterceptor
-    # (registered on fhir_endpoint below). AU Core requires a Responder claiming Profile
-    # Support + Interaction Support to declare it in CapabilityStatement.instantiates, and
-    # Smile has no module setting for instantiates or implementationGuide.
+    # The conformance claims in /metadata, read by ConformanceDeclarationInterceptor
+    # (registered on fhir_endpoint below). Smile has no module setting for instantiates
+    # or implementationGuide.
     #
-    # Claim only a version the AU Core Inferno suite passes against this node, never
+    # AU Core: a Responder claiming Profile Support + Interaction Support SHALL declare
+    # the AU Core Responder CapabilityStatement in instantiates.
+    # AU PS defines no CapabilityStatement of its own: this node advertises the AU PS
+    # Producer role by listing the au-ps-* profiles in supportedProfile, and AU PS says a
+    # system MAY also claim the IPS Server CapabilityStatement. Its SHALLs are only
+    # supportedProfile on Bundle, Composition and Patient (Bundle-uv-ips,
+    # Composition-uv-ips, Patient-uv-ips); Patient $summary is a SHOULD this node meets,
+    # DocumentReference $docref a SHOULD it does not. IPA is not claimed: its SMART and
+    # search requirements are untested here.
+    #
+    # Claim only a version the matching Inferno suite passes against this node, never
     # simply every version installed above: instantiates is a conformance claim that
-    # testers and tools take at face value. 2.1.0-draft and 3.0.0-ballot1 are still
-    # installed but are not claimed, because Inferno no longer offers those suites.
-    # On an AU Core release, change these only after the AU Core smoke run passes
-    # (ig-release runbook, step 7.1), not when the package is loaded. Entries are
-    # space-separated canonicals, each with |version.
+    # testers and tools take at face value. AU Core 2.1.0-draft and 3.0.0-ballot1 are
+    # still installed but are not claimed, because Inferno no longer offers those suites.
+    # AU PS 1.0.0 is installed but not claimed: it builds on AU Core 2.0.0, which this
+    # node neither loads nor claims. On an AU Core or AU PS release, change these only
+    # after that IG's smoke run passes (ig-release runbook, step 7.1), not when the
+    # package is loaded; the IPS IG and ips-server stay at the IPS version the claimed AU
+    # PS release depends on. Entries are space-separated canonicals, each with |version.
     # Values are read when the endpoint starts, so a change takes effect on restart.
     extraEnvVars:
       - name: CAPABILITY_STATEMENT_INSTANTIATES
-        value: "http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder|3.0.0-preview1"
+        value: "http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder|3.0.0-preview1 http://hl7.org/fhir/uv/ips/CapabilityStatement/ips-server|2.0.1"
       - name: CAPABILITY_STATEMENT_IMPLEMENTATION_GUIDES
-        value: "http://hl7.org.au/fhir/core/ImplementationGuide/hl7.fhir.au.core|3.0.0-preview1 http://hl7.org.au/fhir/ImplementationGuide/hl7.fhir.au.base|7.0.0-preview1"
+        value: "http://hl7.org.au/fhir/core/ImplementationGuide/hl7.fhir.au.core|3.0.0-preview1 http://hl7.org.au/fhir/ImplementationGuide/hl7.fhir.au.base|7.0.0-preview1 http://hl7.org.au/fhir/ps/ImplementationGuide/hl7.fhir.au.ps|1.1.0-draft http://hl7.org/fhir/uv/ips/ImplementationGuide/hl7.fhir.uv.ips|2.0.1"
     config:
       locked: false
       database: true
