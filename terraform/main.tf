@@ -354,14 +354,23 @@ resource "aws_s3_object" "aups_generator" {
   tags   = local.tags
 }
 
-# Current aucore release. 1.0.1, which aucore ran until now, was uploaded out of band and never
-# recorded here, so terraform believed 1.0.0 was the deployed artifact while the node ran a jar
-# terraform had never seen. It stays in the bucket unmanaged as the rollback target; drop it once
-# 1.0.2 is confirmed on the node.
+# Previous aucore release, kept as the rollback target for 1.1.0. 1.0.1, which aucore ran before
+# it, was uploaded out of band and never recorded here, so terraform believed 1.0.0 was the deployed
+# artifact while the node ran a jar terraform had never seen. It stays in the bucket unmanaged.
 resource "aws_s3_object" "aups_generator_1_0_2" {
   bucket = var.s3_bucket_name
   key    = "smile/hapi-aups-generator-1.0.2.jar"
   source = "../module-config/lib/hapi-aups-generator-1.0.2.jar"
   etag   = filemd5("../module-config/lib/hapi-aups-generator-1.0.2.jar")
+  tags   = local.tags
+}
+
+# Current aucore release: the 1.0.2 generator plus ConformanceDeclarationInterceptor, which declares
+# the AU Core conformance claim in /metadata. Drop 1.0.2 once 1.1.0 is confirmed on the node.
+resource "aws_s3_object" "aups_generator_1_1_0" {
+  bucket = var.s3_bucket_name
+  key    = "smile/hapi-aups-generator-1.1.0.jar"
+  source = "../module-config/lib/hapi-aups-generator-1.1.0.jar"
+  etag   = filemd5("../module-config/lib/hapi-aups-generator-1.1.0.jar")
   tags   = local.tags
 }

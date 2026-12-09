@@ -32,7 +32,9 @@ cdrNodes:
     name: aucore
     enabled: true
     # AU Patient Summary generator jar (consumed by ig_support.ips.generation_strategy_class
-    # below). aucore runs the current 1.0.2 release; ereq pins the older 0.1.0-alpha.
+    # below). aucore runs the current 1.1.0 release; ereq pins the older 0.1.0-alpha.
+    # 1.1.0 also carries ConformanceDeclarationInterceptor, registered on fhir_endpoint
+    # below and configured by the extraEnvVars that follow.
     # The AU PS 1.1.0-draft package was installed from HL7 AU's staging site before
     # hl7.org.au and packages.fhir.org had it. Staging serves plain HTTP only, so the
     # exact staging bytes (sha256 3ee41e1fbae5c0aa6a4d361d07bf966940c7f897d7cf80788569f33124a9421f)
@@ -44,10 +46,27 @@ cdrNodes:
         sources:
         - type: s3
           bucket: examplebucket-fhir-aws # var.s3_bucket_name in terraform; literal so Argo CD can render this file
-          path: /smile/hapi-aups-generator-1.0.2.jar
+          path: /smile/hapi-aups-generator-1.1.0.jar
         - type: s3
           bucket: examplebucket-fhir-aws
           path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz
+    # The AU Core conformance claim in /metadata, read by ConformanceDeclarationInterceptor
+    # (registered on fhir_endpoint below). AU Core requires a Responder claiming Profile
+    # Support + Interaction Support to declare it in CapabilityStatement.instantiates, and
+    # Smile has no module setting for instantiates or implementationGuide.
+    #
+    # Claim only a version the AU Core Inferno suite passes against this node, never
+    # simply every version installed above: instantiates is a conformance claim that
+    # testers and tools take at face value. 2.1.0-draft and 3.0.0-ballot1 are still
+    # installed but are not claimed, because Inferno no longer offers those suites.
+    # On an AU Core release, change these with the package specs above (ig-release
+    # runbook, Phase 2). Entries are space-separated canonicals, each with |version.
+    # Values are read when the endpoint starts, so a change takes effect on restart.
+    extraEnvVars:
+      - name: CAPABILITY_STATEMENT_INSTANTIATES
+        value: "http://hl7.org.au/fhir/core/CapabilityStatement/au-core-responder|3.0.0-preview1"
+      - name: CAPABILITY_STATEMENT_IMPLEMENTATION_GUIDES
+        value: "http://hl7.org.au/fhir/core/ImplementationGuide/hl7.fhir.au.core|3.0.0-preview1 http://hl7.org.au/fhir/ImplementationGuide/hl7.fhir.au.base|7.0.0-preview1"
     config:
       locked: false
       database: true
@@ -292,6 +311,12 @@ cdrNodes:
           # and the rollback (set consent_service.enabled false, redeploy).
           consent_service.enabled: true
           consent_service.script.file: "classpath:config_seeding/consent-default-readonly.js"
+          # Adds CapabilityStatement.instantiates and implementationGuide from the
+          # CAPABILITY_STATEMENT_* variables in this node's extraEnvVars above. The class
+          # ships in the generator jar in customerlib. Proven on a local Smile 2026.05.R01
+          # shaped like this node: it applies to every tenant (DEFAULT and the sandbox
+          # partitions), and with the variables unset it changes nothing.
+          interceptor_bean_types: "au.org.hl7.fhir.conformance.ConformanceDeclarationInterceptor"
       package_registry:
         config:
           context_path: "aucore/package"

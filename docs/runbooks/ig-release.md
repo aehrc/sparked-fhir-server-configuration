@@ -1092,6 +1092,18 @@ AU Core: `hl7au/au-fhir-core-inferno`. AU PS: `hl7au/au-ps-inferno`. Both defaul
   session errors. Failures where the data does not meet the new profile go to the test data
   maintainers; they do not block the release. Paste the session URL into the tracking
   issue.
+- **Then, AU Core only: move the conformance claim.** `/metadata` on aucore declares the AU
+  Core versions it claims in `CapabilityStatement.instantiates` and `implementationGuide`,
+  set by the `CAPABILITY_STATEMENT_INSTANTIATES` and
+  `CAPABILITY_STATEMENT_IMPLEMENTATION_GUIDES` entries in aucore's `extraEnvVars` in
+  `simplified-multinode.yaml` (read by `ConformanceDeclarationInterceptor` in the generator
+  jar). Once the run above shows the server meets the new version's SHALL requirements, raise
+  a PR that adds the new version (`...au-core-responder|<version>` and
+  `...hl7.fhir.au.core|<version>`, plus the AU Base version it depends on) and removes any
+  version whose suite Inferno no longer offers. Name the Inferno session in the PR. The
+  values are read when the endpoint starts, so the change lands with the pod roll that
+  merging the PR causes; check `/metadata` after it. Claiming a version on load, before the
+  run, would put an untested claim in front of every tester.
 
 <a id="step-7-2"></a>
 #### 7.2 Hand off the reference environments
