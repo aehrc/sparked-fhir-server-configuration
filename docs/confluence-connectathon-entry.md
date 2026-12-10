@@ -29,7 +29,7 @@ Endpoint: https://smile.sparked-fhir.com/aucore/fhir/DEFAULT
 
 Anonymous access (no auth): Read and search AU Core test data only. No write capability.
 
-SMART on FHIR (with authorization): Read on the shared `DEFAULT` partition, which is read-only for participants with or without a token. For the December 2026 event there is one shared, read-only SMART App Launch client, `connectathon-2026-12`, with the shared login user `connectathon-user` (password on the venue slides or by Zulip direct message from the Sparked team). Sandboxes are not offered at this event, so there is nowhere on the Sparked server to write.
+SMART on FHIR (with authorization): Read on the shared `DEFAULT` partition, which is read-only for participants with or without a token. For the December 2026 event there is one shared, read-only SMART App Launch client, `connectathon-2026-12`, with the shared login user `connectathon-user` (password on the [SMART App Launch using Sparked Dev FHIR Server](https://confluence.hl7.org/spaces/HAFWG/pages/441123574/SMART+App+Launch+using+Sparked+Dev+FHIR+Server) page). Sandboxes are not offered at this event, so there is nowhere on the Sparked server to write.
 
 Participant guide: https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md
 
@@ -193,7 +193,7 @@ For the December 2026 connectathon (Wed 9 and Thu 10 Dec), any participant's app
 | Scopes registered | `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read` |
 | Scope to ask for | `launch/patient openid fhirUser patient/*.read` |
 | Redirect URIs (exactly) | `https://smartforms.csiro.au/`, `https://stage.cvdrisk-i.org.au`, `https://stage.cvdrisk-i.org.au/`, `http://localhost:3000/`, `http://localhost:3000/callback`, `http://localhost:8080/`, `http://localhost:4200/` |
-| Login user | `connectathon-user`; the password is on the venue slides, or ask the Sparked team for it by Zulip direct message |
+| Login user | `connectathon-user`; the password is on the [SMART App Launch using Sparked Dev FHIR Server](https://confluence.hl7.org/spaces/HAFWG/pages/441123574/SMART+App+Launch+using+Sparked+Dev+FHIR+Server) page |
 | In the token | `patient` is `baratz-toni`; `fhirUser` names `Practitioner/guthrie-aaron` |
 | Token lifetimes | Access 1 hour, refresh 24 hours |
 

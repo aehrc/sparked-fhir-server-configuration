@@ -138,7 +138,7 @@ For the December 2026 connectathon (Wed 9 and Thu 10 Dec), aucore has one shared
 | User authorities | Read-only: `ROLE_FHIR_CLIENT`, `FHIR_CAPABILITIES`, `FHIR_ALL_READ`, `FHIR_OP_PATIENT_SUMMARY`, `FHIR_ACCESS_PARTITION_NAME` `DEFAULT` |
 | Launch contexts | practitioner `Practitioner/guthrie-aaron` (gives `fhirUser`), patient `baratz-toni` (a bare id) |
 
-The password is not in git: participants get it from the venue slides or by Zulip direct message from the Sparked team.
+The password is not in git. It is published on the HL7 Confluence page [SMART App Launch using Sparked Dev FHIR Server](https://confluence.hl7.org/spaces/HAFWG/pages/441123574/SMART+App+Launch+using+Sparked+Dev+FHIR+Server) (Login user row) and on the venue slides; the login is read only, so publishing it for the event is deliberate. Change the password after the event.
 
 Checked end to end with PKCE on 9 Dec 2026: sign-in, consent, code, then a token response (HTTP 200) with scope `launch/patient patient/*.read openid fhirUser`, `patient` `baratz-toni` and an `id_token`; `GET Patient/baratz-toni` answered 200 and `Observation?patient=baratz-toni` returned entries. `DEFAULT` stays read-only for participants with or without a token, so an app that writes (CSIRO Smart Forms saving a QuestionnaireResponse) cannot save there; rendering and pre-population work. A token user gets 403 on the non-partitionable types (`StructureDefinition`, `SearchParameter`, `Questionnaire`) that anonymous users can read ([smart-auth-config.md](smart-auth-config.md), measured 2026-11-30).
 
@@ -194,7 +194,8 @@ Scopes:            launch/patient openid fhirUser patient/*.read
 Redirect URIs:     https://smartforms.csiro.au/, https://stage.cvdrisk-i.org.au(/),
                    http://localhost:3000/, http://localhost:3000/callback,
                    http://localhost:8080/, http://localhost:4200/
-Login user:        connectathon-user  (password on the venue slides)
+Login user:        connectathon-user  (password on the Confluence page
+                   "SMART App Launch using Sparked Dev FHIR Server")
 Patient in token:  baratz-toni
 
 Need another redirect URI? Ask in the Sparked FHIR Server topic on Zulip
