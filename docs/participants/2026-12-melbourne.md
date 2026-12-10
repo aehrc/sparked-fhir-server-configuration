@@ -157,7 +157,7 @@ For this event the Sparked FHIR Server (aucore) has one shared SMART App Launch 
 - **Scopes registered**: `launch launch/patient openid fhirUser offline_access online_access patient/*.read user/*.read`
 - **Scope to ask for** (standalone patient launch): `launch/patient openid fhirUser patient/*.read`
 - **Redirect URIs** (exactly these): `https://smartforms.csiro.au/`, `https://stage.cvdrisk-i.org.au`, `https://stage.cvdrisk-i.org.au/`, `http://localhost:3000/`, `http://localhost:3000/callback`, `http://localhost:8080/`, `http://localhost:4200/`
-- **Login user**: `connectathon-user`. The password is on the venue slides. If you cannot see them, ask in the Sparked FHIR Server topic on Zulip (see [Help](#help)) and the Sparked team sends it to you by Zulip direct message. Please do not post it in a Zulip channel.
+- **Login user**: `connectathon-user`. The password is on the [SMART App Launch using Sparked Dev FHIR Server](https://confluence.hl7.org/spaces/HAFWG/pages/441123574/SMART+App+Launch+using+Sparked+Dev+FHIR+Server) page on HL7 Confluence (Login user row), and on the venue slides. The login is shared and read only, and the password changes after the event.
 - **In the token**: `patient` is `baratz-toni` and `fhirUser` names `Practitioner/guthrie-aaron`.
 - **Token lifetimes**: access token 1 hour, refresh token 24 hours.
 - The first sign-in shows a consent screen; your approval is remembered after that.
