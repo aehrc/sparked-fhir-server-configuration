@@ -32,6 +32,10 @@
 #     here, provided by Smile itself (provided_by_smile), or covered by a
 #     dependency_overrides entry that names the dependent in `for`; and every
 #     override is still needed by each entry its `for` names
+#   - a version must be on packages.fhir.org (or at its `source`), except a
+#     planned one before its expected date
+#   - until the seed generator lands, every package aucore seeds
+#     (module-config/) is a smile entry with the same install settings
 #
 # Merging a change that adds an entry opens its IG Release Tracking issue
 # (template 07) automatically (.github/workflows/ig-tracking-issues.yml).

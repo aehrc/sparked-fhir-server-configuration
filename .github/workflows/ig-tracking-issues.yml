@@ -7,8 +7,13 @@ name: IG Tracking Issues
 # once, and skips a version whose tracking issue title already exists, open or
 # closed, so a re-run opens no duplicates.
 #
-# Manual dispatch replays a change: give the commit before it as `before`. It
-# only prints the issues unless `dry_run` is false.
+# Manual dispatch on main replays a change: give the commit before it as
+# `before` and, unless it is the latest, the commit that made it as `after`.
+# It only prints the issues unless `dry_run` is false.
+#
+# No concurrency group: GitHub keeps one pending run per group and cancels
+# the rest, which would drop the versions of a cancelled push. Two pushes add
+# different versions, and the title check covers a re-run.
 
 on:
   push:
@@ -21,6 +26,9 @@ on:
       before:
         description: Commit to compare igs.yaml against (the state before the change)
         required: true
+      after:
+        description: Commit that made the change (default, the head of main)
+        required: false
       dry_run:
         description: Print the issues without opening them
         type: boolean
@@ -30,21 +38,19 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: ig-tracking-issues
-  cancel-in-progress: false
-
 jobs:
   open:
     name: Open tracking issues for added versions
     runs-on: ubuntu-latest
-    # Not on forks: a fork has none of this repository's issues.
-    if: github.repository_owner == 'aehrc'
+    # Not on forks (a fork has none of this repository's issues), and only
+    # for main: a dispatch on a branch would track versions nobody merged.
+    if: github.repository_owner == 'aehrc' && github.ref == 'refs/heads/main'
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.after || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -57,7 +63,7 @@ jobs:
       - name: List the versions the change adds
         env:
           BEFORE: ${{ github.event_name == 'workflow_dispatch' && inputs.before || github.event.before }}
-          COMMIT: ${{ github.sha }}
+          COMMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.after || github.sha }}
           REPO: ${{ github.repository }}
         run: |
           # A missing parent (a new branch) or a parent without igs.yaml is the

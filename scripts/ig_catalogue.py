@@ -22,6 +22,7 @@ Dependencies: PyYAML and jsonschema (events/requirements.txt).
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import difflib
 import io
 import json
@@ -42,6 +43,10 @@ RENDERED = REPO_ROOT / "igs.json"
 SCHEMA = REPO_ROOT / "igs.schema.json"
 EVENTS_DIR = REPO_ROOT / "events"
 TRACKING_TEMPLATE = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "07-ig-release-tracking.md"
+MODULE_CONFIG = REPO_ROOT / "module-config" / "simplified-multinode.yaml"
+PACKAGES_DIR = REPO_ROOT / "module-config" / "packages"
+SMILE_NODE = "aucore"
+SEED_PREFIX = "classpath:/config_seeding/"
 
 REGISTRY = "https://packages.fhir.org"
 INFERNO_TARGETS = {"inferno-dev", "inferno"}
@@ -61,7 +66,17 @@ class CatalogueError(Exception):
 
 class _Loader(yaml.SafeLoader):
     """SafeLoader that keeps dates as text, so the schema sees what was typed
-    and igs.json carries the same string."""
+    and igs.json carries the same string, and refuses a key given twice in
+    one mapping (PyYAML would keep the last one silently)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise CatalogueError(f"line {key_node.start_mark.line + 1}: key {key!r} given twice")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
 
 
 _Loader.yaml_implicit_resolvers = {
@@ -110,7 +125,7 @@ def schema_problems(data: dict) -> list[str]:
     return out
 
 
-def rule_problems(data: dict, events_dir: Path = EVENTS_DIR) -> list[str]:
+def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] | None = None) -> list[str]:
     """The rules the schema cannot express. Assumes the schema passed."""
     out: list[str] = []
     entries = data["entries"]
@@ -134,6 +149,14 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR) -> list[str]:
             for key in ("smile", "test_data"):
                 if key in e:
                     out.append(f"{r}: {key} is set but the entry does not target smile")
+        if "retired" in e:
+            for key in ("unversioned_default", "planned"):
+                if key in e:
+                    out.append(f"{r}: {key} is set on a retired entry")
+        seed_url = e.get("smile", {}).get("package_url", "")
+        if not is_registry(e) and seed_url.startswith("https://") and seed_url != e["source"]:
+            out.append(f"{r}: smile.package_url {seed_url} differs from source {e['source']}; "
+                       "they must name the same package")
         if e.get("unversioned_default"):
             if e["package"] in defaults:
                 out.append(f"{r}: a second unversioned_default for {e['package']} ({defaults[e['package']]})")
@@ -162,19 +185,68 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR) -> list[str]:
         for dependent in o["for"]:
             if dependent not in smile:
                 out.append(f"dependency_overrides: {key} names {dependent} in for, which is not a smile entry")
-        record = o["record"]
-        if not record.startswith("https://") and not (REPO_ROOT / record).exists():
-            out.append(f"dependency_overrides: {key} record {record} is not a file in this repository")
+        if not record_ok(o["record"]):
+            out.append(f"dependency_overrides: {key} record {o['record']} is not a file in this repository")
     for e in entries:
         record = e.get("retired", {}).get("record")
-        if record and not record.startswith("https://") and not (REPO_ROOT / record).exists():
+        if record and not record_ok(record):
             out.append(f"{entry_ref(e)}: retired.record {record} is not a file in this repository")
+    return out + seed_problems(data, seeded)
+
+
+def record_ok(record: str) -> bool:
+    if record.startswith("https://"):
+        return True
+    path = (REPO_ROOT / record).resolve()
+    return path.is_relative_to(REPO_ROOT) and path.exists()
+
+
+def seeded_packages(module_config: Path = MODULE_CONFIG, packages_dir: Path = PACKAGES_DIR) -> list[dict]:
+    """aucore's startup_installation_specs, each spec's package JSON as written."""
+    config = yaml.safe_load(module_config.read_text(encoding="utf-8"))
+    persistence = config["cdrNodes"][SMILE_NODE]["modules"]["persistence"]["config"]
+    out = []
+    for spec in persistence["package_registry.startup_installation_specs"].split():
+        if not spec.startswith(SEED_PREFIX):
+            raise CatalogueError(f"{SMILE_NODE} seed spec {spec} is not under {SEED_PREFIX}")
+        out.append(json.loads((packages_dir / spec.removeprefix(SEED_PREFIX)).read_text(encoding="utf-8")))
     return out
 
 
-def problems(data: dict) -> list[str]:
+def seed_problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
+    """Until the seed generator renders module-config/ from the catalogue, both
+    are edited by hand: every package aucore seeds must be a smile entry with
+    the same install settings. A smile entry the seed lacks is allowed (the
+    generator will add it; extensions 5.3.0 is one, #171)."""
+    seeded = seed_packages_or_none() if seeded is None else seeded
+    if seeded is None:
+        return []
+    smile = {entry_ref(e): e for e in smile_entries(data)}
+    out = []
+    for pkg in seeded:
+        r = ref(pkg.get("name", "?"), pkg.get("version", "?"))
+        e = smile.get(r)
+        if e is None:
+            out.append(f"{SMILE_NODE} seeds {r}, which is not a smile entry in igs.yaml")
+            continue
+        want = e.get("smile", {})
+        for field, key, default in (("installMode", "install_mode", "STORE_AND_INSTALL"),
+                                    ("fetchDependencies", "fetch_dependencies", False),
+                                    ("packageUrl", "package_url", None)):
+            if pkg.get(field, default) != want.get(key, default):
+                out.append(f"{r}: the seed has {field} {pkg.get(field, default)!r}, igs.yaml has smile.{key} "
+                           f"{want.get(key, default)!r}")
+    return out
+
+
+def seed_packages_or_none() -> list[dict] | None:
+    return seeded_packages() if MODULE_CONFIG.exists() else None
+
+
+def problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
+    """seeded: aucore's seeded package JSONs; read from module-config/ when None."""
     found = schema_problems(data)
-    return found or rule_problems(data)
+    return found or rule_problems(data, seeded=seeded)
 
 
 # ---------------------------------------------------------------- rendering
@@ -220,6 +292,10 @@ def http_get(url: str) -> bytes:
 
 
 def package_url(entry: dict) -> str:
+    """Where Smile gets the package: an https smile.package_url, else the source."""
+    seed_url = entry.get("smile", {}).get("package_url", "")
+    if seed_url.startswith("https://"):
+        return seed_url
     if is_registry(entry):
         return f"{REGISTRY}/{entry['package']}/{urllib.parse.quote(entry['version'], safe='')}"
     return entry["source"]
@@ -242,11 +318,13 @@ def registry_versions(package: str, fetch: Fetch) -> set[str]:
     return set((doc.get("versions") or {}).keys())
 
 
-def dependency_problems(data: dict, fetch: Fetch = http_get, log=print) -> list[str]:
+def dependency_problems(data: dict, fetch: Fetch = http_get, log=print, today: dt.date | None = None) -> list[str]:
     """Each smile entry's declared dependencies are served on smile, provided by
     Smile, or covered by an override that names the entry; every override is
     still needed by each entry its `for` names. Registry entries must be on
-    packages.fhir.org, except a planned version not published yet."""
+    packages.fhir.org, except a planned version not published yet whose
+    expected date has not gone by."""
+    today = today or dt.date.today()
     out: list[str] = []
     published: dict[str, set[str] | None] = {}
     for package in sorted({e["package"] for e in data["entries"] if is_registry(e)}):
@@ -260,8 +338,12 @@ def dependency_problems(data: dict, fetch: Fetch = http_get, log=print) -> list[
     for e in data["entries"]:
         versions = published.get(e["package"]) if is_registry(e) else None
         if is_registry(e) and versions is not None and e["version"] not in versions:
-            if "planned" in e:
+            if "planned" in e and dt.date.fromisoformat(e["planned"]["expected"]) >= today:
                 log(f"note: {entry_ref(e)} is planned and not on packages.fhir.org yet; dependencies not checked")
+                unpublished.add(entry_ref(e))
+            elif "planned" in e:
+                out.append(f"{entry_ref(e)}: planned for {e['planned']['expected']} and still not on "
+                           "packages.fhir.org; correct the version or the date")
                 unpublished.add(entry_ref(e))
             else:
                 out.append(f"{entry_ref(e)}: not on packages.fhir.org (set source to its package URL)")
@@ -278,7 +360,7 @@ def dependency_problems(data: dict, fetch: Fetch = http_get, log=print) -> list[
         url = package_url(e)
         try:
             declared[r] = declared_dependencies(fetch(url))
-        except (OSError, ValueError, tarfile.TarError, CatalogueError, urllib.error.URLError) as err:
+        except (OSError, ValueError, KeyError, tarfile.TarError, CatalogueError, urllib.error.URLError) as err:
             out.append(f"{r}: could not read package.json from {url} ({err})")
             continue
         before = len(out)
