@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/aehrc/sparked-fhir-server-configuration/igs.schema.json",
+  "title": "Sparked IG catalogue",
+  "description": "igs.yaml: one entry per package version Sparked wants on one or more targets (ADR 0005). Rules that span entries (uniqueness, overrides, declared dependencies) are checked by scripts/ig_catalogue.py.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "packages", "entries"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "packages": {
+      "description": "Every package id the entries use, with the name people know it by.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/package_id"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title"],
+        "properties": {"title": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "provided_by_smile": {
+      "description": "Packages Smile carries without a seed entry.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["package", "version"],
+        "properties": {
+          "package": {"$ref": "#/$defs/package_id"},
+          "version": {"$ref": "#/$defs/version"}
+        }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/entry"}
+    },
+    "dependency_overrides": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/override"}
+    }
+  },
+  "$defs": {
+    "package_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
+    },
+    "version": {
+      "description": "A FHIR package version: semver with an optional pre-release, such as 3.0.0-preview1.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "package_ref": {
+      "description": "<package>#<version>",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+#(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "https_url": {
+      "type": "string",
+      "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$",
+      "maxLength": 300
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+    },
+    "record": {
+      "description": "Where the decision is written: a path in this repository or an https URL.",
+      "type": "string",
+      "pattern": "^(https://[^\\s@/]+/[^\\s]*|[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*)$"
+    },
+    "target": {
+      "enum": ["smile", "tx-dev", "inferno-dev", "inferno"]
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "version", "targets"],
+      "properties": {
+        "package": {"$ref": "#/$defs/package_id"},
+        "version": {"$ref": "#/$defs/version"},
+        "source": {
+          "description": "registry (packages.fhir.org, the default) or the https URL of a package outside it.",
+          "anyOf": [{"const": "registry"}, {"$ref": "#/$defs/https_url"}]
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/target"}
+        },
+        "unversioned_default": {
+          "description": "The version the participant guide and sparked-status treat as the unversioned default. Does not change which version Smile resolves an unversioned profile to.",
+          "const": true
+        },
+        "test_data": {
+          "description": "The test data set the version needs on aucore (runbook Phase 3).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["set", "repo", "branch"],
+          "properties": {
+            "set": {"$ref": "#/$defs/text"},
+            "repo": {"$ref": "#/$defs/https_url"},
+            "branch": {"type": "string", "pattern": "^[A-Za-z0-9._/-]+$"}
+          }
+        },
+        "smile": {
+          "description": "How the Smile seed installs this version, when it differs from the default (STORE_AND_INSTALL, no dependency fetch, from the registry).",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "install_mode": {"enum": ["STORE_AND_INSTALL", "STORE_ONLY"]},
+            "fetch_dependencies": {"type": "boolean"},
+            "package_url": {"type": "string", "pattern": "^(https://|file:/)[^\\s]+$"}
+          }
+        },
+        "retired": {
+          "description": "Set when the version should leave its targets. It stops new deploys seeding it and marks it for the runbook's manual removal; it removes nothing by itself.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "record"],
+          "properties": {
+            "reason": {"$ref": "#/$defs/text"},
+            "record": {"$ref": "#/$defs/record"}
+          }
+        },
+        "planned": {
+          "description": "An announced release, kept until sparked-status shows the version through every release stage.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expected", "source", "confirmed"],
+          "properties": {
+            "expected": {"$ref": "#/$defs/date"},
+            "source": {"$ref": "#/$defs/https_url"},
+            "confirmed": {"$ref": "#/$defs/date"},
+            "event": {
+              "description": "The event manifest id (events/<id>.yaml) the release is for.",
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[a-z0-9-]+$"
+            }
+          }
+        }
+      },
+      "if": {
+        "required": ["source"],
+        "properties": {"source": {"not": {"const": "registry"}}}
+      },
+      "then": {
+        "properties": {
+          "targets": {
+            "not": {"contains": {"enum": ["inferno-dev", "inferno"]}}
+          }
+        }
+      }
+    },
+    "override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "version", "served_by", "for", "reason", "record"],
+      "properties": {
+        "package": {"$ref": "#/$defs/package_id"},
+        "version": {"$ref": "#/$defs/version"},
+        "served_by": {
+          "description": "<package>#<version> of a smile entry or provided_by_smile, or none when knowingly not served.",
+          "anyOf": [{"const": "none"}, {"$ref": "#/$defs/package_ref"}]
+        },
+        "for": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/package_ref"}
+        },
+        "reason": {"$ref": "#/$defs/text"},
+        "record": {"$ref": "#/$defs/record"}
+      }
+    }
+  }
+}

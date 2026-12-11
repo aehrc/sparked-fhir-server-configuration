@@ -1,0 +1,74 @@
+name: Validate IG Catalogue
+
+# Checks igs.yaml, the IG catalogue (ADR 0005): the schema in igs.schema.json,
+# the rules that span entries (one entry per version, runbook constraint 1: a
+# package outside packages.fhir.org cannot target Inferno), igs.json rendered
+# in step, and every smile entry's declared dependencies (read from its
+# package.json) served, provided by Smile or covered by an override.
+# Fix a stale igs.json by re-rendering:
+#   pip install -r events/requirements.txt
+#   python scripts/ig_catalogue.py
+
+on:
+  pull_request:
+    paths:
+      - 'igs.yaml'
+      - 'igs.json'
+      - 'igs.schema.json'
+      - 'events/*.yaml'
+      - 'scripts/ig_catalogue.py'
+      - 'scripts/test_ig_catalogue.py'
+      - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
+      - '.github/workflows/validate-igs.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'igs.yaml'
+      - 'igs.json'
+      - 'igs.schema.json'
+      - 'events/*.yaml'
+      - 'scripts/ig_catalogue.py'
+      - 'scripts/test_ig_catalogue.py'
+      - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
+      - '.github/workflows/validate-igs.yml'
+
+permissions:
+  contents: read
+
+# No secrets. The dependency job reads packages.fhir.org and the package URLs
+# in igs.yaml over HTTPS, so it is a separate job: a registry outage shows as
+# that job failing, not as a schema problem.
+jobs:
+  check:
+    name: Schema, rules and igs.json
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.15-slim
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r events/requirements.txt
+
+      - name: Test the checker
+        run: python scripts/test_ig_catalogue.py
+
+      - name: Check igs.yaml and igs.json
+        run: python scripts/ig_catalogue.py --check
+
+  dependencies:
+    name: Declared dependencies (packages.fhir.org)
+    runs-on: ubuntu-latest
+    container:
+      image: python:3.15-slim
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r events/requirements.txt
+
+      - name: Check declared dependencies
+        run: python scripts/ig_catalogue.py --check-deps
