@@ -3,17 +3,23 @@ name: IG Version Watch
 # The watcher of ADR 0005 ("How a version gets in"): once a day, finds
 # versions of the catalogue's packages that packages.fhir.org has published
 # since the newest one igs.yaml holds, and opens ONE PR adding them all
-# (scripts/ig_watch.py). A later run force-pushes the same branch, so the PR
-# follows main and gains any further versions; it leaves the branch alone
-# once a person has pushed to it. Merging the PR is the human decision, and
-# the merge opens each version's IG Release Tracking issue
-# (ig-tracking-issues.yml).
+# (scripts/ig_watch.py). Merging the PR is the human decision, and the merge
+# opens each version's IG Release Tracking issue (ig-tracking-issues.yml).
+#
+# Only an open PR from this repository's watcher branch counts (a fork can
+# open a PR from a branch of the same name). With none, the branch starts
+# again from main and a new PR is opened, so a failed create is retried by
+# the next run. With one open, a later run force-pushes the branch, so the PR
+# follows main and gains any further versions, unless the branch carries a
+# commit authored or committed by anyone but the bot: then it is left as it
+# is, with a warning, until the PR is merged or closed.
 #
 # Holds inside an event freeze (any events/*.yaml whose freeze window holds
 # the run's time): it logs and opens nothing (runbook constraint 9).
 #
-# To decline a version, close the PR unmerged: a version a closed watcher PR
-# proposed is not proposed again (the PR body carries the list).
+# Closing the PR declines nothing. A decline is a reviewed catalogue fact:
+# igs.yaml's watch.<package>.ignore lists versions never to propose, and
+# watch.<package>.targets or enabled: false change what is proposed.
 #
 # CI on the PR: the PR is opened with GITHUB_TOKEN, and GitHub starts no
 # workflow for a push or PR made with it, so Validate IG Catalogue does not
@@ -67,21 +73,13 @@ jobs:
       - name: Install dependencies
         run: pip install --no-cache-dir -r events/requirements.txt
 
-      - name: Read the versions closed watcher PRs proposed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh pr list --head "$BRANCH" --state closed --limit 200 --json body,mergedAt \
-            --jq '[.[] | select(.mergedAt == null) | .body]' > "$RUNNER_TEMP/declined.json"
-          echo "Closed unmerged watcher PRs: $(jq length "$RUNNER_TEMP/declined.json")"
-
       - name: Look for new versions
         id: watch
+        # Writes the run summary; a package packages.fhir.org cannot answer
+        # for is skipped with a warning, and fails the run only if none can be read.
         run: |
           python scripts/ig_watch.py \
             --body "$RUNNER_TEMP/body.md" \
-            --declined-bodies "$RUNNER_TEMP/declined.json" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
       - name: Note the freeze
@@ -98,26 +96,32 @@ jobs:
           git config user.name "$BOT_NAME"
           git config user.email "$BOT_EMAIL"
 
-          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+          # The open PR from this repository's branch, not a fork's branch of the same name.
+          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+
+          if [ -n "$pr" ]; then
             git fetch --quiet origin "$BRANCH"
-            people=$(git log --format='%an' origin/main..FETCH_HEAD | grep -vxF "$BOT_NAME" || true)
+            # Author or committer: a person amending or rebasing a bot commit keeps the bot as author.
+            people=$(git log --format='%an <%ae>%n%cn <%ce>' origin/main..FETCH_HEAD \
+              | grep -vxF "$BOT_NAME <$BOT_EMAIL>" | sort -u | paste -sd, - || true)
             if [ -n "$people" ]; then
-              echo "::warning::$BRANCH has commits by a person ($(echo "$people" | sort -u | paste -sd, -)); leaving it as it is. Merge or close its PR and the next run proposes again."
+              echo "::warning::PR #$pr ($BRANCH) has commits by $people; leaving it as it is. Merge or close it and the next run proposes again."
               exit 0
             fi
             if git diff --quiet FETCH_HEAD -- igs.yaml igs.json; then
-              echo "$BRANCH already proposes this change; nothing to push."
+              echo "PR #$pr already proposes this change; nothing to push."
               exit 0
             fi
           fi
 
+          # From main: with no open PR, any earlier branch (a merged or closed PR's) is replaced.
           git checkout -B "$BRANCH"
           git add igs.yaml igs.json
           git commit --quiet -m "$TITLE" \
-            -m "Found on packages.fhir.org by the IG version watcher (scripts/ig_watch.py). The targets follow each package's newest entry; the person merging decides them and the unversioned default."
+            -m "Found on packages.fhir.org by the IG version watcher (scripts/ig_watch.py). The targets follow each package's newest entry or its watch.targets; the person merging decides them and the unversioned default."
           git push --force origin "$BRANCH"
 
-          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
             gh pr edit "$pr" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
             echo "Updated PR #$pr"

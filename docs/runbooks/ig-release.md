@@ -227,13 +227,16 @@ output) into the issue.
 **The watcher PR is now the usual way in.** Once a day, the
 [IG Version Watch](../../.github/workflows/ig-version-watch.yml) workflow
 (`scripts/ig_watch.py`) reads packages.fhir.org for every package in `igs.yaml` and opens
-or updates one PR adding each version newer than the newest the catalogue holds, with the
-targets of the package's newest entry and the dependencies each version declares listed in
-the body. It holds inside an event freeze. Review that PR as step 0.2 (the person merging
-decides the targets and the unversioned default), and close and reopen it so its checks
-run: it is opened with `GITHUB_TOKEN`, which starts no CI. Closing it unmerged declines
-its versions. Steps 0.1 and 0.2 below stay for what the watcher cannot see: a staging
-package or a branch build, and an older version added on purpose.
+or updates one PR adding each version the catalogue lacks at or above the newest release
+it holds (compared on major.minor.patch, since AU labels such as draft, ballot and preview
+are not in publication order), with the targets of the package's newest entry and the
+dependencies each version declares listed in the body. It holds inside an event freeze.
+Review that PR as step 0.2 (the person merging decides the targets and the unversioned
+default), and close and reopen it so its checks run: it is opened with `GITHUB_TOKEN`,
+which starts no CI. Closing it declines nothing; to decline a version, add it to
+`watch.<package>.ignore` in `igs.yaml` (`watch.<package>.targets` and `enabled: false`
+change what is proposed). Steps 0.1 and 0.2 below stay for what the watcher cannot see: a
+staging package or a branch build, and an older version added on purpose.
 
 <a id="step-0-1"></a>
 #### 0.1 Notice the publication
