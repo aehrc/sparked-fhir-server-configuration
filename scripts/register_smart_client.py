@@ -57,12 +57,13 @@ import argparse
 import copy
 import json
 import os
+import re
 import secrets
 import stat
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 try:
@@ -168,6 +169,40 @@ class RegistrationSummary:
 # Permission Mapping
 # =============================================================================
 
+# A SMART v2 permission string: c, r, u, d, s, in that order, at least one.
+V2_PERMISSIONS = re.compile(r"c?r?u?d?s?")
+
+
+def system_scope_access(scope: str) -> Tuple[bool, bool]:
+    """Return (read, write) for one scope, as a backend client's grant.
+
+    Only system/ scopes count: a backend client has no patient or user context.
+    The access mode is the text after the last "." of the scope, with any v2
+    query ("?category=...") removed first:
+
+    - SMART v1: "read" is read, "write" is write, "*" is both.
+    - SMART v2: a permission string in "cruds" order; "r" (read) and "s"
+      (search) are read, "c" (create), "u" (update) and "d" (delete) are write.
+
+    Anything else grants nothing.
+    """
+    if not scope.startswith("system/"):
+        return False, False
+    resource_part = scope.split("?", 1)[0]
+    if "." not in resource_part:
+        return False, False
+    mode = resource_part.rsplit(".", 1)[1]
+    if mode == "read":
+        return True, False
+    if mode == "write":
+        return False, True
+    if mode == "*":
+        return True, True
+    if mode and V2_PERMISSIONS.fullmatch(mode):
+        return bool(set(mode) & set("rs")), bool(set(mode) & set("cud"))
+    return False, False
+
+
 def scopes_to_authorities(scopes: List[str], tenant: str = DEFAULT_PARTITION) -> List[Dict]:
     """Map SMART scopes to SmileCDR permissions for backend service clients.
 
@@ -191,16 +226,9 @@ def scopes_to_authorities(scopes: List[str], tenant: str = DEFAULT_PARTITION) ->
     has_write = False
 
     for scope in scopes:
-        # system/*.read or system/ResourceType.read
-        if scope.startswith("system/") and (".read" in scope or ".rs" in scope or ".r" in scope):
-            has_read = True
-        # system/*.write or system/ResourceType.write
-        if scope.startswith("system/") and (".write" in scope or ".s" in scope):
-            has_write = True
-        # system/*.* covers both read and write
-        if scope.startswith("system/") and ".*" in scope and ".read" not in scope:
-            has_read = True
-            has_write = True
+        read, write = system_scope_access(scope)
+        has_read = has_read or read
+        has_write = has_write or write
 
     if has_read:
         authorities.append({"permission": "FHIR_ALL_READ"})
@@ -210,7 +238,8 @@ def scopes_to_authorities(scopes: List[str], tenant: str = DEFAULT_PARTITION) ->
         # FHIR_ALL_WRITE covers create and update only. DELETE is a separate
         # permission in Smile CDR, so without this a client with system/*.* gets
         # 403 on every delete, which breaks any create-test-teardown workflow.
-        # A SMART v1 ".write" scope covers create, update and delete.
+        # A SMART v1 ".write" scope covers create, update and delete, and any
+        # of v2's c, u or d maps to this same write grant.
         # This is only safe because a write-capable backend client can no longer
         # be registered against DEFAULT (see default_write_refusal): delete
         # authority is always confined to the client's own tenant.
