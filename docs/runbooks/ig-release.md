@@ -57,7 +57,9 @@ For Smile the authoritative list is `package_registry.startup_installation_specs
 [`smile/module-config/simplified-multinode.yaml`](../../smile/module-config/simplified-multinode.yaml);
 if this table disagrees with that file, the file wins, so fix the table. For tx.dev the
 authoritative list is the set of entries in the Atomio feed `hl7au-dev`, which is only
-readable after signing in (step 1.1). The tx.dev column is the set of IGs the
+readable after signing in (step 1.1), plus the 29 older versions tx.dev serves that no feed
+holds, marked `not_in_feed: [tx-dev]` in [`igs.yaml`](../../igs.yaml) and not rebuildable from
+the feeds ([ADR 0005](../adr/0005-ig-catalogue-and-repo-roles.md#amendment-12-dec-2026-legacy-tx-dev-versions)). The tx.dev column is the set of IGs the
 decommissioned feeder used to push, so treat it as the default rather than a rule.
 [`terminology-servers/tx-dev-helm-values.yaml`](../../terminology-servers/tx-dev-helm-values.yaml)
 is no longer deployed by anything and does not describe tx.dev.

@@ -147,6 +147,13 @@
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/target"}
         },
+        "not_in_feed": {
+          "description": "Targets that serve this version although the feed they pull from does not hold it (only targets fed by pull, today tx-dev; each also in targets). A puller must not add it to the feed; a monitor still expects the target to serve it. Such a version lives only in the target's own database: a replica rebuilt from the feed lacks it (ADR 0005).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/target"}
+        },
         "unversioned_default": {
           "description": "The version the participant guide and sparked-status treat as the unversioned default. Does not change which version Smile resolves an unversioned profile to.",
           "const": true

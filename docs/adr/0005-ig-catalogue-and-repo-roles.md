@@ -1,6 +1,6 @@
 # ADR 0005: One IG catalogue; this repo declares, each system applies, sparked-status observes
 
-- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): the repository is named `aehrc/sparked-server-configuration`, not `aehrc/sparked-services`.
+- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): the repository is named `aehrc/sparked-server-configuration`, not `aehrc/sparked-services`. **Amended again 12 Dec 2026** (see [legacy tx-dev versions](#amendment-12-dec-2026-legacy-tx-dev-versions)): 29 versions tx.dev serves are marked `not_in_feed`, not backfilled.
 - **Technical scope**: this repository (renamed `aehrc/sparked-server-configuration` on 12 Dec 2026), `aehrc/sparked-status`, `aehrc/fhir-ig-feeder`, `aehrc/sparked-argo`, `aehrc/sparked-infrastructure`, `aehrc/sparked-renovate-config`; the `hl7au` test kit and Inferno platform repositories by proposal only.
 
 ## Context
@@ -41,6 +41,7 @@ One file, `igs.yaml`, one entry per package version, with at least:
 - `dependency_overrides`: a declared dependency satisfied by another version, each with its reason and record, for example `hl7.fhir.uv.extensions.r4` 5.4.1 served as 5.3.0 under [ADR 0004](0004-uv-extensions-5.3.0-on-aucore.md);
 - `unversioned_default`: which version the participant guide and sparked-status treat as the unversioned default;
 - `retired`: set when the version should leave its targets;
+- `not_in_feed`: the targets that serve the version although the feed they pull from does not hold it (only `tx-dev` today; see [the second amendment](#amendment-12-dec-2026-legacy-tx-dev-versions));
 - the planned-release fields `ig-releases.toml` has today (expected date, announcement source, date confirmed, event), while the version is not yet published.
 
 The file states what is wanted, never whether it has happened: whether a target serves the version is sparked-status's reading, not a field. The event manifest's `servers[].igs` refers to catalogue entries instead of restating them. The exact schema lands with the Phase 1 PR, with a JSON Schema checked in CI as the event manifests are. CI also enforces runbook constraint 1: an entry whose `source` is not `registry` cannot target `inferno-dev` or `inferno`, because the validator resolves IGs from the registry (`hl7au/au-fhir-inferno` #130).
@@ -60,7 +61,7 @@ The file states what is wanted, never whether it has happened: whether a target 
 ### How each target follows
 
 - **Smile.** A generator renders the seed specs, package JSONs and mapped files from the catalogue entries that target `smile`, in dependency order, replacing `apply_ig_release.py`. CI resolves each package's declared dependencies from its `package.json` and fails when a declared version is neither in the catalogue nor covered by a `dependency_overrides` entry. ADR 0004's content diff for each release that declares extensions 5.4.1 or later stays a review step (runbook step 2.2); the override records that it was done. The merge is the deploy, as today (runbook step 2.4).
-- **tx.dev.** A workflow in `aehrc/fhir-ig-feeder`, on a schedule and on manual dispatch, reads the catalogue, runs its Publish package dry run for each `tx-dev` entry the feed lacks, and applies them. Whether tx.dev's nightly preload (15:00 UTC) picks up an entry added since the last startup has not been observed (runbook step 1.2, **unverified**). Until it has, the entry is loaded by a rolling restart by hand, as in December.
+- **tx.dev.** A workflow in `aehrc/fhir-ig-feeder`, on a schedule and on manual dispatch, reads the catalogue, runs its Publish package dry run for each `tx-dev` entry the feed lacks (except those marked `not_in_feed: [tx-dev]`), and applies them. Whether tx.dev's nightly preload (15:00 UTC) picks up an entry added since the last startup has not been observed (runbook step 1.2, **unverified**). Until it has, the entry is loaded by a rolling restart by hand, as in December.
 - **Inferno (proposal to the `hl7au` kit maintainers).** The same pull: the kit's generate workflow reads the catalogue for `inferno-dev` and `inferno` entries and opens its PR with an App token so CI runs on it, and an automatic kit gem bump in `au-fhir-inferno` is backed by a platform CI assertion (runbook section 10, items 3, 6 and 7). Staging before production stays a person's call (runbook constraint 8). These repositories are not Sparked's to change unilaterally; if the maintainers decline, the kits stay manual and sparked-status still tracks them.
 - **Test data.** Unchanged: the loader and runbook Phase 3. The catalogue's `test_data` field tells the release lead and sparked-status what the version needs.
 - **Event freezes.** Every automated step reads the event manifest's `freeze` window and holds inside it (runbook constraint 9).
@@ -128,5 +129,19 @@ The move to `smile/` (Consequences) is one pull request here and one in `aehrc/s
 The repository was renamed to `aehrc/sparked-server-configuration` on 12 Dec 2026, not to the planned `aehrc/sparked-services`. The new name keeps continuity with the old one, and it signals that a merge here is a configuration change: it changes what tx.dev serves and rolls `aucore`. Requesters reach the forms through links, not by the repository's name, so the name need not describe the requests.
 
 Since the rename, the repository's GitHub Actions OIDC token carries the immutable subject `repo:aehrc@3783873/sparked-server-configuration@1080851854` (3783873 is the `aehrc` organisation id, 1080851854 the repository id). A trust that matches the old name, or either form of `sparked-services`, does not match it.
+
+Everything else in this decision stands.
+
+## Amendment, 12 Dec 2026: legacy tx-dev versions
+
+The first dry run of the feeder's catalogue pull (`aehrc/fhir-ig-feeder` run 48948249160, 12 Dec 2026) found 29 of the catalogue's 41 `tx-dev` versions missing from both feeds tx.dev syndicates: `hl7au-dev` (38 entries) and `hl7au-fragments` (6). tx.dev still serves them. The decommissioned tx-dev feeder loaded them between July 2024 and November 2025 (AU Core 0.3.0-ballot's `au-core-patient` has `meta.lastUpdated` 2024-07-26), and neither feed holds them now. They are the catalogue's `tx-dev` versions of AU Base from 4.2.0-preview to 6.0.0-preview (8), AU Core from 0.3.0-ballot to 2.0.0-preview (8), AU PS from 0.1.0-preview to 1.0.0-preview (7) and AU eRequesting from 0.1.0-ballot to 1.0.0-preview (6); `igs.yaml` lists each.
+
+Decided by Kyle Pettigrew on 12 Dec 2026: mark them as legacy, do not backfill the feed. Each carries `not_in_feed: [tx-dev]` in `igs.yaml`. The field means the target serves the version but the feed it pulls from does not hold it, so:
+
+- **The feeder does not add it.** The catalogue pull skips the entry and reports it as not in the feed by catalogue decision, outside its `--max-apply` count.
+- **sparked-status still expects it served.** The field changes how the version reached tx.dev, not whether tx.dev should serve it.
+- **CI keeps the field honest.** `scripts/ig_catalogue.py` accepts only targets fed from a feed (today `tx-dev`), each also one of the entry's `targets`.
+
+The consequence: these 29 versions are not rebuildable from the feeds. They live only in tx.dev's Ontoserver database, so an Ontoserver rebuilt from the feeds (a fresh database, or a replacement server syndicating the same feeds) would lack them. Restoring them would mean backfilling the feed after all, or loading them by hand. A version that should leave tx.dev is retired as any other; dropping `not_in_feed` instead makes the next pull add it to the feed.
 
 Everything else in this decision stands.
