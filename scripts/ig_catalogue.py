@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import difflib
+import functools
 import io
 import json
 import re
@@ -56,6 +57,9 @@ INFERNO_TARGETS = {"inferno-dev", "inferno"}
 FEED_TARGETS = {"tx-dev"}
 USER_AGENT = "sparked-ig-catalogue-check"
 MAX_PACKAGE_BYTES = 200 * 1024 * 1024
+# The largest package/package.json read from a package: a manifest is a few
+# kilobytes, and the download cap does not bound what a .tgz unpacks to.
+MAX_MANIFEST_BYTES = 1024 * 1024
 # A merge that adds more entries than this opens no issues and fails: it is a
 # bulk import or a mistake, and either way not one issue per version.
 MAX_TRACKING_ISSUES = 10
@@ -415,16 +419,57 @@ def package_url(entry: dict) -> str:
     return entry["source"]
 
 
-def declared_dependencies(tgz: bytes) -> dict[str, str]:
+def package_manifest(tgz: bytes) -> dict:
+    """package/package.json from a package .tgz. The archive is read member
+    by member up to the manifest, which may be at most MAX_MANIFEST_BYTES."""
     with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tar:
-        member = tar.extractfile("package/package.json")
-        if member is None:
-            raise CatalogueError("no package/package.json in the package")
-        manifest = json.load(member)
+        for member in tar:
+            if member.name != "package/package.json":
+                continue
+            if not member.isfile():
+                break
+            if member.size > MAX_MANIFEST_BYTES:
+                raise CatalogueError(f"package/package.json is larger than {MAX_MANIFEST_BYTES} bytes")
+            data = tar.extractfile(member)
+            if data is None:
+                break
+            manifest = json.loads(data.read(MAX_MANIFEST_BYTES + 1))
+            if not isinstance(manifest, dict):
+                raise CatalogueError("package.json is not an object")
+            return manifest
+    raise CatalogueError("no package/package.json in the package")
+
+
+def declared_dependencies(tgz: bytes) -> dict[str, str]:
+    manifest = package_manifest(tgz)
     deps = manifest.get("dependencies") or {}
     if not isinstance(deps, dict):
         raise CatalogueError("package.json dependencies is not an object")
     return {str(k): str(v) for k, v in deps.items()}
+
+
+@functools.cache
+def _pattern(name: str) -> re.Pattern:
+    return re.compile(json.loads(SCHEMA.read_text(encoding="utf-8"))["$defs"][name]["pattern"])
+
+
+def is_package_id(value: object) -> bool:
+    """A package id as igs.schema.json defines one."""
+    return isinstance(value, str) and _pattern("package_id").fullmatch(value) is not None
+
+
+def is_version(value: object) -> bool:
+    """A package version as igs.schema.json defines one."""
+    return isinstance(value, str) and _pattern("version").fullmatch(value) is not None
+
+
+def shown(value: object, limit: int = 200) -> str:
+    """Text from outside the repository (an error from reading a package, say)
+    made safe for a PR body or issue comment: one line, only letters, digits,
+    spaces and plain punctuation (anything else becomes "?"), clipped. It has
+    no backticks, so it may go in a code span."""
+    text = re.sub(r"[^A-Za-z0-9 .,:;()'/=+_-]", "?", " ".join(str(value).split()))
+    return text if len(text) <= limit else f"{text[:limit]}... ({len(text) - limit} more characters)"
 
 
 def registry_versions(package: str, fetch: Fetch) -> set[str]:

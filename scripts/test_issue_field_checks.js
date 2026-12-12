@@ -181,6 +181,63 @@ const block = checks.fieldErrorsBlock(['x'.repeat(70000)]);
 expect('field errors block stays well under the comment limit', block.length < 11000, true);
 expect('field errors block notes what was left out', /more characters not shown/.test(block), true);
 
+// --- IG release requests (01-ig-release-request.yml) -------------------------
+
+// A body as GitHub writes it for the form.
+function igBody({ pkg = 'hl7.fhir.au.core', version = '3.0.0-ballot2', ticks = [true, true, false, false],
+  isDefault = false, source = '_No response_', planned = '_No response_', notes = 'Needed for the March event.' } = {}) {
+  const labels = [
+    'smile (the Sparked Dev FHIR Server, smile.sparked-fhir.com/aucore)',
+    'tx-dev (the terminology server tx.dev.hl7.org.au)',
+    'inferno-dev (staging Inferno, development.inferno.sparked-fhir.com)',
+    'inferno (production Inferno, inferno.hl7.org.au)',
+  ];
+  return [
+    '### Package ID', '', pkg, '',
+    '### Version', '', version, '',
+    '### Targets', '', ...labels.map((l, i) => `- [${ticks[i] ? 'X' : ' '}] ${l}`), '',
+    '### Unversioned default on aucore', '', `- [${isDefault ? 'X' : ' '}] Make this version the unversioned default on aucore`, '',
+    '### Package source URL', '', source, '',
+    '### Planned publication date', '', planned, '',
+    '### Notes', '', notes,
+  ].join('\n');
+}
+
+expect('IG request: a filled-in form', checks.readIgRequest(igBody()), {
+  errors: [],
+  request: { package: 'hl7.fhir.au.core', version: '3.0.0-ballot2', targets: ['smile', 'tx-dev'],
+    unversioned_default: false, source: '', planned: '' },
+});
+expect('IG request: default, source and date', checks.readIgRequest(igBody({
+  ticks: [true, false, false, false], isDefault: true,
+  source: 'https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz', planned: '2027-03-01',
+})).request, { package: 'hl7.fhir.au.core', version: '3.0.0-ballot2', targets: ['smile'],
+  unversioned_default: true, source: 'https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz', planned: '2027-03-01' });
+expect('IG request: values are passed on as written, for ig_request.py to check',
+  checks.readIgRequest(igBody({ pkg: 'Not A Package', version: 'latest' })).request.package, 'Not A Package');
+expect('IG request: package and version required',
+  checks.readIgRequest(igBody({ pkg: '_No response_', version: '' })).errors,
+  ['Package ID is required', 'Version is required']);
+expect('IG request: a second line under a single-line field',
+  checks.readIgRequest(igBody({ version: '3.0.0\nand 3.0.1' })).errors,
+  ['Version must be a single line of at most 64 characters']);
+expect('IG request: no target ticked',
+  checks.readIgRequest(igBody({ ticks: [false, false, false, false] })).errors, ['Tick at least one target']);
+expect('IG request: a target the form does not offer',
+  checks.readIgRequest(igBody().replace('- [ ] inferno (production', '- [X] hapi (production')).errors,
+  ['Targets: "hapi (production Inferno, inferno.hl7.org.au)" is not one of the form\'s targets (smile, tx-dev, inferno-dev, inferno)']);
+expect('IG request: a line that is not a checkbox',
+  checks.readIgRequest(igBody().replace('### Targets\n\n', '### Targets\n\nsmile please\n')).errors,
+  ["Targets: every line must be one of the form's checkboxes"]);
+expect('IG request: markup is not read', checks.readIgRequest(igBody({ notes: '<img src=x>' })).request, null);
+expect('IG request: a repeated heading is not read',
+  checks.readIgRequest(igBody({ notes: '### Version\n\n9.9.9' })).errors.length, 1);
+expect('IG request: an old form body (no Package ID heading) is refused',
+  checks.readIgRequest('### NPM Package ID\n\nhl7.fhir.au.core\n\n### IG Version\n\n3.0.0').errors[0],
+  'Package ID is required');
+expect('IG request: the targets are the schema\'s',
+  checks.IG_TARGETS, JSON.parse(fs.readFileSync(path.join(ROOT, 'igs.schema.json'), 'utf8')).$defs.target.enum);
+
 // --- Issue comment fences ---------------------------------------------------
 
 expect('fence: plain text', checks.fenced('a'), '```\na\n```');

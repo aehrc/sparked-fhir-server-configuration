@@ -30,7 +30,11 @@ until aehrc/sparked-status shows the version through every release stage
 
 igs.yaml is edited as text, so its comments and layout survive, and the
 result is parsed back and compared with the intended data before anything is
-written. igs.json is re-rendered as scripts/ig_catalogue.py does.
+written. A new entry goes after the last of its package's versions it is
+newer than (ig_catalogue.version_key, the order igs.yaml lists them in).
+igs.json is re-rendered as scripts/ig_catalogue.py does. The IG Release
+request (scripts/ig_request.py) uses the same edit, which also moves an
+unversioned_default and adds a package new to igs.yaml.
 
 Inside an event freeze (any events/*.yaml whose freeze window holds the
 current time) it changes nothing: every automated step holds in a freeze
@@ -52,6 +56,7 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+import json
 import os
 import re
 import sys
@@ -147,6 +152,9 @@ class Plan:
     ignored: list[str] = field(default_factory=list)  # <package>#<version> a watch.ignore list skipped
     unwatched: list[str] = field(default_factory=list)  # packages with watch.enabled false
     skipped: dict[str, str] = field(default_factory=dict)  # package: why packages.fhir.org could not be read
+    # Used by the IG Release request (scripts/ig_request.py), not the watcher:
+    cleared_defaults: list[dict] = field(default_factory=list)  # entries whose unversioned_default moves away
+    new_packages: dict[str, dict] = field(default_factory=dict)  # package id: its `packages` line, new to igs.yaml
 
     def empty(self) -> bool:
         return not (self.additions or self.promotions)
@@ -223,6 +231,31 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
     return out
 
 
+def placements(entries: list[dict], additions: list[Addition]) -> dict[tuple[int, str], list[dict]]:
+    """Where each new entry goes, keyed by the index in `entries` it goes before
+    (len(entries): the end) and its package, several of one package at one
+    place in version order. A new entry follows the last of its package's
+    versions that is older (ig_catalogue's version_key, the order igs.yaml
+    lists them in), or goes before the package's first entry when none is; a
+    package new to igs.yaml goes at the end. Two packages can meet at one
+    index (one package's newest version, the next package's oldest): the keys
+    come in index order, and at one index the package that follows the entry
+    before it first, so the data (planned_data) and the text (edit_text) list
+    them alike."""
+    out: dict[tuple[int, str], list[dict]] = {}
+    for a in sorted(additions, key=lambda a: c.version_key(a.entry["version"])):
+        key = c.version_key(a.entry["version"])
+        same = [i for i, x in enumerate(entries) if x["package"] == a.entry["package"]]
+        older = [i for i in same if c.version_key(entries[i]["version"]) < key]
+        at = older[-1] + 1 if older else same[0] if same else len(entries)
+        out.setdefault((at, a.entry["package"]), []).append(a.entry)
+
+    def order(k: tuple[int, str]) -> tuple[int, bool]:
+        at, package = k
+        return at, not (at > 0 and entries[at - 1]["package"] == package)
+    return {k: out[k] for k in sorted(out, key=order)}
+
+
 def planned_data(data: dict, p: Plan) -> dict:
     """The catalogue the plan should produce, as data."""
     new = copy.deepcopy(data)
@@ -230,9 +263,14 @@ def planned_data(data: dict, p: Plan) -> dict:
     for e in p.promotions:
         target = next(x for x in entries if c.entry_ref(x) == c.entry_ref(e))
         del target["source"]
-    for a in p.additions:
-        last = max(i for i, x in enumerate(entries) if x["package"] == a.entry["package"])
-        entries.insert(last + 1, copy.deepcopy(a.entry))
+    for e in p.cleared_defaults:
+        target = next(x for x in entries if c.entry_ref(x) == c.entry_ref(e))
+        del target["unversioned_default"]
+    for package, line in p.new_packages.items():
+        new["packages"][package] = copy.deepcopy(line)
+    groups = placements(data["entries"], p.additions)
+    for at in sorted({at for at, _ in groups}, reverse=True):
+        entries[at:at] = copy.deepcopy([e for (i, _), added in groups.items() if i == at for e in added])
     return new
 
 
@@ -240,22 +278,47 @@ def planned_data(data: dict, p: Plan) -> dict:
 
 
 def flow(value) -> str:
-    """A YAML flow rendering of an entry, in the style igs.yaml uses."""
+    """A YAML flow rendering of an entry, in the style igs.yaml uses. A string
+    is written plain when it reads back as itself inside a flow mapping, and
+    double-quoted otherwise (a title with ": " or a comma, say)."""
     if isinstance(value, dict):
         return "{" + ", ".join(f"{k}: {flow(v)}" for k, v in value.items()) + "}"
     if isinstance(value, list):
         return "[" + ", ".join(flow(v) for v in value) + "]"
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value)
+    text = str(value)
+    if isinstance(value, str):
+        try:
+            plain = c.load(f"{{k: {text}}}") == {"k": text}
+        except (yaml.YAMLError, c.CatalogueError):
+            plain = False
+        if not plain:
+            return json.dumps(text, ensure_ascii=False)
+    return text
+
+
+def key(name: str) -> str:
+    """A mapping key as igs.yaml writes it: plain when YAML reads it back as
+    that string, double-quoted otherwise (a word YAML reads as a boolean or
+    null, say)."""
+    try:
+        plain = c.load(f"{name}: x\n") == {name: "x"}
+    except (yaml.YAMLError, c.CatalogueError):
+        plain = False
+    return name if plain else json.dumps(name, ensure_ascii=False)
+
+
+def _top_node(text: str, name: str) -> yaml.Node:
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    for key, value in root.value:
+        if key.value == name:
+            return value
+    raise WatchError(f"igs.yaml has no {name}")
 
 
 def _entries_node(text: str) -> yaml.SequenceNode:
-    root = yaml.compose(text, Loader=yaml.SafeLoader)
-    for key, value in root.value:
-        if key.value == "entries":
-            return value
-    raise WatchError("igs.yaml has no entries")
+    return _top_node(text, "entries")
 
 
 def _scalar(node: yaml.MappingNode, key: str) -> str | None:
@@ -294,30 +357,46 @@ def edit_text(text: str, data: dict, p: Plan) -> str:
     by_ref = {f"{_scalar(n, 'package')}#{_scalar(n, 'version')}": n for n in items}
     edits: list[tuple[int, int, str]] = []
 
-    for e in p.promotions:
-        node = by_ref[c.entry_ref(e)]
+    def drop_key(node: yaml.MappingNode, name: str) -> None:
         pairs = node.value
-        i = next(i for i, (k, _) in enumerate(pairs) if k.value == "source")
+        i = next(i for i, (k, _) in enumerate(pairs) if k.value == name)
         key, value = pairs[i]
         if node.flow_style:
-            # Drop ", source: <url>" (source is never the first key).
+            # Drop ", <name>: <value>" (package is always the first key).
             edits.append((pairs[i - 1][1].end_mark.index, value.end_mark.index, ""))
         else:
             first = key.start_mark.line
             indent = key.start_mark.column
-            # The comment lines just above it, at its indent, describe the source.
+            # The comment lines just above it, at its indent, describe it.
             while first > node.start_mark.line and re.match(rf"^ {{{indent}}}#", lines[first - 1]):
                 first -= 1
             last = _end_line(value, lines)
             edits.append((starts[first], starts[last + 1], ""))
 
-    for package in dict.fromkeys(a.entry["package"] for a in p.additions):
-        nodes = [n for n in items if _scalar(n, "package") == package]
-        last = nodes[-1]
-        dash = " " * (last.start_mark.column - 2)
-        new_lines = "".join(f"{dash}- {flow(a.entry)}\n" for a in p.additions if a.entry["package"] == package)
-        at = starts[_end_line(last, lines) + 1]
-        edits.append((at, at, new_lines))
+    for e in p.promotions:
+        drop_key(by_ref[c.entry_ref(e)], "source")
+    for e in p.cleared_defaults:
+        drop_key(by_ref[c.entry_ref(e)], "unversioned_default")
+
+    if p.new_packages:
+        last = _top_node(text, "packages").value[-1]
+        indent = " " * last[0].start_mark.column
+        at = starts[_end_line(last[1], lines) + 1]
+        edits.append((at, at, "".join(f"{indent}{key(package)}: {flow(line)}\n"
+                                      for package, line in p.new_packages.items())))
+
+    # New entries by the text offset they go at, in placement order, so that
+    # two packages meeting at one index are written as planned_data lists them.
+    inserts: dict[int, str] = {}
+    for (i, package), added in placements(data["entries"], p.additions).items():
+        # After the older version it follows, or before the package's first
+        # entry (below any comment above it), or after the last entry.
+        after = i == len(items) or (i > 0 and _scalar(items[i - 1], "package") == package)
+        node = items[i - 1] if after else items[i]
+        dash = " " * (node.start_mark.column - 2)
+        at = starts[_end_line(node, lines) + 1] if after else starts[node.start_mark.line]
+        inserts[at] = inserts.get(at, "") + "".join(f"{dash}- {flow(e)}\n" for e in added)
+    edits.extend((at, at, new_lines) for at, new_lines in inserts.items())
 
     for start, end, replacement in sorted(edits, key=lambda x: x[0], reverse=True):
         text = text[:start] + replacement + text[end:]
@@ -337,9 +416,13 @@ def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -
     try:
         declared = c.declared_dependencies(fetch(url))
     except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError, urllib.error.URLError) as err:
-        return [f"  - could not read package.json from {url} ({err})"]
+        return [f"  - could not read package.json from {url} (`{c.shown(err)}`)"]
     if not declared:
         return ["  - none declared"]
+    # The names and versions come from the package's package.json: only those
+    # igs.schema.json accepts are written into the PR body.
+    malformed = {k: v for k, v in declared.items() if not (c.is_package_id(k) and c.is_version(v))}
+    declared = {k: v for k, v in declared.items() if k not in malformed}
     r = c.entry_ref(entry)
     on_smile = "smile" in entry["targets"]
     smile = {c.entry_ref(e) for e in c.smile_entries(data)}
@@ -366,6 +449,9 @@ def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -
         else:
             status = "**not in the catalogue: add it as a smile entry, or a dependency_overrides entry**"
         out.append(f"  - `{dep}`: {status}")
+    if malformed:
+        out.append(f"  - **{len(malformed)} declared {'dependency is' if len(malformed) == 1 else 'dependencies are'} "
+                   "not a FHIR package id and version (not shown): read the package's package.json**")
     return out
 
 

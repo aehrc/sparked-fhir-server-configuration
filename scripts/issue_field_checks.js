@@ -17,8 +17,6 @@
 
 // FHIR package ids, e.g. hl7.fhir.au.core, hl7.fhir.uv.smart-app-launch.
 const PACKAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// Package versions, e.g. 2.0.1, 3.0.0-ballot1, 6.1.1-draft, 1.0.0+build.
-const VERSION = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$/;
 // One https URL with no whitespace, quotes or backslashes.
 const HTTPS_URL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[^\s"'`<>\\]*)?$/;
 // Redirect URIs are https on any host, or http on the loopback host only
@@ -155,18 +153,69 @@ function isRedirectUri(uri) {
   return REDIRECT_URI_HTTPS.test(uri) || REDIRECT_URI_LOOPBACK.test(uri);
 }
 
-// IG release request (01-ig-release-request.yml).
-function checkIgRequest({ igName, igVersion, packageId, packageUrl }) {
+// IG release request (01-ig-release-request.yml). The targets igs.schema.json
+// defines; each checkbox label in the form starts with one of them.
+const IG_TARGETS = ['smile', 'tx-dev', 'inferno-dev', 'inferno'];
+const CHECKBOX = /^- \[([ xX])\] (\S.*)$/;
+// Single-line field values: printable, no control characters.
+const ONE_LINE = /^[^\x00-\x1f\x7f]*$/;
+
+// The labels of the ticked boxes of a checkboxes field. Every non-blank line
+// must be a checkbox as GitHub writes it; anything else is an error.
+function tickedBoxes(value, label, errors) {
+  const ticked = [];
+  for (const line of value.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const m = CHECKBOX.exec(line);
+    if (!m) {
+      errors.push(`${label}: every line must be one of the form's checkboxes`);
+      return [];
+    }
+    if (m[1] !== ' ') ticked.push(m[2]);
+  }
+  return ticked;
+}
+
+// Read an IG release request: { errors, request }. The request holds the
+// fields scripts/ig_request.py takes (package, version, targets,
+// unversioned_default, source, planned); it is null when errors is not empty.
+// This reads the form's shape only. ig_request.py checks the values against
+// igs.schema.json and the catalogue, and refuses what does not fit.
+function readIgRequest(body) {
+  const form = readIssueForm(body);
+  if (form.errors.length) return { errors: form.errors, request: null };
   const errors = [];
-  check(errors, igName, SINGLE_LINE,
-    'Implementation Guide Name must be a single line of at most 200 characters');
-  check(errors, igVersion, VERSION,
-    'IG Version must be a package version such as 3.0.0 or 1.2.0-ballot (letters, digits, ".", "-", "+")');
-  check(errors, packageId, PACKAGE_ID,
-    'NPM Package ID must be a package id such as hl7.fhir.uv.ips (letters, digits, ".", "-", "_")');
-  check(errors, packageUrl, HTTPS_URL,
-    'Custom Package URL must be a single https:// URL');
-  return errors;
+  const line = (label, max, required) => {
+    const value = form.field(label);
+    if (!value) {
+      if (required) errors.push(`${label} is required`);
+    } else if (value.length > max || !ONE_LINE.test(value)) {
+      errors.push(`${label} must be a single line of at most ${max} characters`);
+    }
+    return value;
+  };
+  const pkg = line('Package ID', 128, true);
+  const version = line('Version', 64, true);
+  const source = line('Package source URL', 300, false);
+  const planned = line('Planned publication date', 10, false);
+
+  const targets = [];
+  for (const ticked of tickedBoxes(form.field('Targets'), 'Targets', errors)) {
+    const name = ticked.split(' ')[0];
+    if (!IG_TARGETS.includes(name)) {
+      errors.push(`Targets: "${clip(ticked, 60)}" is not one of the form's targets (${IG_TARGETS.join(', ')})`);
+    } else if (!targets.includes(name)) {
+      targets.push(name);
+    }
+  }
+  if (!targets.length && !errors.some(e => e.startsWith('Targets'))) errors.push('Tick at least one target');
+  const defaults = tickedBoxes(form.field('Unversioned default on aucore'), 'Unversioned default on aucore', errors);
+  if (defaults.length > 1) errors.push('Unversioned default on aucore has one checkbox');
+
+  if (errors.length) return { errors, request: null };
+  return {
+    errors,
+    request: { package: pkg, version, targets, unversioned_default: defaults.length === 1, source, planned },
+  };
 }
 
 // Terminology server content change (04-tx-content-change.yml).
@@ -293,6 +342,6 @@ function checkIssueTestDataUrl(url) {
 }
 
 module.exports = {
-  checkIgRequest, checkTxRequest, checkSmartClient, isScope, isRedirectUri,
+  readIgRequest, IG_TARGETS, checkTxRequest, checkSmartClient, isScope, isRedirectUri,
   checkTenantRequester, checkTenantRegistry, readIssueForm, clip, fenced, fieldErrorsBlock, checkIssueTestDataUrl,
 };
