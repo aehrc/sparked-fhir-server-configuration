@@ -9,12 +9,15 @@ from __future__ import annotations
 import datetime as dt
 import gzip
 import hashlib
+import http.server
 import io
 import json
 import re
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -427,6 +430,17 @@ class PinAndVendorTests(unittest.TestCase):
             q.write(change, Path(tmp))
             self.assertEqual((Path(tmp) / rel).read_bytes(), self.body)
 
+    def test_the_note_on_a_later_build_matches_the_refusal(self):
+        # The note says what happens to a later build of the vendored version:
+        # a new request for it is refused, as for any version igs.yaml holds.
+        change = self.branch()
+        note = next(n for n in change.notes if n.startswith("The package is vendored"))
+        self.assertIn("is not taken by a new request, which refuses a version igs.yaml holds", note)
+        with mock.patch.object(c, "vendored_bytes", lambda e, files=None: self.body):
+            reasons = refusal(build, request(version="3.0.0-ci-build", targets=["smile"], source=BRANCH),
+                              text=change.text, packages=Packages(sources={BRANCH: self.body}))
+        self.assertTrue(any("is already in igs.yaml" in r for r in reasons), reasons)
+
     def test_a_branch_build_may_not_target_tx_dev(self):
         reasons = refusal(request, version="3.0.0-ci-build", targets=["smile", "tx-dev"], source=BRANCH)
         self.assertTrue(any("A branch build may target smile only, not tx-dev" in r for r in reasons), reasons)
@@ -453,7 +467,23 @@ class PinAndVendorTests(unittest.TestCase):
             handler.redirect_request(req, None, 302, "Found", {}, "https://hl7.org.au/fhir/ps/package.tgz")
         with self.assertRaisesRegex(urllib.error.URLError, "branch build URL"):
             handler.redirect_request(req, None, 302, "Found", {}, "https://build.fhir.org/ig/hl7au/x/package.tgz")
+        # Not to another branch or repository either: the entry records the URL requested.
         moved = BRANCH.replace("connectathon", "connectathon-2")
+        with self.assertRaisesRegex(urllib.error.URLError, "never by a redirect"):
+            handler.redirect_request(req, None, 302, "Found", {}, moved)
+
+    def test_no_redirect_leads_onto_a_branch_build(self):
+        # The size cap and the vendoring follow the URL requested, so a redirect
+        # from an allowed host onto build.fhir.org would bring in an unvendored
+        # branch build under the 200 MiB cap.
+        handler = q._SourceRedirects()
+        for start in ("https://hl7.org.au/fhir/core/3.0.0/package.tgz",
+                      "https://packages.fhir.org/hl7.fhir.au.core/3.0.0"):
+            req = urllib.request.Request(start)
+            with self.assertRaisesRegex(urllib.error.URLError, "never by a redirect"):
+                handler.redirect_request(req, None, 302, "Found", {}, BRANCH)
+        req = urllib.request.Request("https://packages.fhir.org/hl7.fhir.au.core/3.0.0")
+        moved = "https://packages2.fhir.org/packages/hl7.fhir.au.core/3.0.0"
         self.assertEqual(handler.redirect_request(req, None, 302, "Found", {}, moved).full_url, moved)
 
     def test_a_download_past_the_cap_is_refused_as_it_streams(self):
@@ -474,6 +504,35 @@ class PinAndVendorTests(unittest.TestCase):
         with mock.patch.object(q.time, "monotonic", lambda: next(clock)):
             with self.assertRaisesRegex(c.CatalogueError, "took longer than"):
                 q.read_capped(Response(b"x" * (q.CHUNK * 3)), c.VENDOR_MAX_BYTES)
+
+    def test_a_server_that_sends_a_byte_at_a_time_is_stopped_at_the_deadline(self):
+        # A real socket: a read of a whole chunk would wait for the chunk (or
+        # the end), however slowly it arrives, before the clock is looked at.
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b"x")
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        start = time.monotonic()
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=10) as resp:
+            with self.assertRaisesRegex(c.CatalogueError, "took longer than 0.3 seconds"):
+                q.read_capped(resp, c.VENDOR_MAX_BYTES, seconds=0.3)
+        self.assertLess(time.monotonic() - start, 2.0, "the 5 second drip was not read to its end")
 
     def test_a_branch_build_over_the_vendoring_cap_is_refused(self):
         big = tgz("hl7.fhir.au.core", "3.0.0-ci-build")

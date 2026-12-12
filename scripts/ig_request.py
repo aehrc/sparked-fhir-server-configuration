@@ -25,8 +25,8 @@ The checks:
   - a source URL is https to a host a catalogue package may come from
     (SOURCE_HOSTS, the policy aehrc/fhir-ig-feeder applies), or exactly an
     hl7au branch build on build.fhir.org (ig_catalogue.source_problem), with no
-    port or credentials, also after any redirect, and a branch build never
-    redirected off build.fhir.org; staging.hl7.org.au is refused (plain http
+    port or credentials, also after any redirect, and no redirect from or to
+    build.fhir.org followed; staging.hl7.org.au is refused (plain http
     only); the package found there must name the requested package id and
     version in its package.json;
   - a branch build targets smile only; its package, read once (streamed, at
@@ -232,12 +232,16 @@ def parse_request(raw: dict) -> Request:
 
 class _SourceRedirects(urllib.request.HTTPRedirectHandler):
     """Applies the source policy to every redirect, as the feeder does, and
-    keeps a branch build on build.fhir.org: no redirect off that host."""
+    follows none from or to build.fhir.org: a branch build is read from the
+    URL requested, which the entry records and whose size cap and vendoring
+    are decided by (package_get)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         why = source_problem(newurl)
-        if not why and c.url_host(req.full_url) == c.BRANCH_BUILD_HOST != c.url_host(newurl):
-            why = f"leaves {c.BRANCH_BUILD_HOST}; a branch build is read from that host only"
+        if not why and c.url_host(newurl) == c.BRANCH_BUILD_HOST:
+            why = f"is on {c.BRANCH_BUILD_HOST}; a branch build is read from the URL requested, never by a redirect"
+        elif not why and c.url_host(req.full_url) == c.BRANCH_BUILD_HOST:
+            why = f"leaves {c.BRANCH_BUILD_HOST}; a branch build is read from the URL requested, with no redirect"
         if why:
             raise urllib.error.URLError(f"redirected to {clip(newurl)}, which {why}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -245,13 +249,17 @@ class _SourceRedirects(urllib.request.HTTPRedirectHandler):
 
 def read_capped(resp, limit: int, seconds: float = DOWNLOAD_SECONDS) -> bytes:
     """A response body read in chunks, refused as soon as it passes limit bytes
-    (or announces more in Content-Length) or the read takes longer than seconds."""
+    (or announces more in Content-Length) or the read takes longer than seconds.
+    Each read returns what has arrived (read1), so a server that sends a byte
+    at a time cannot hold a read past the deadline; one that sends nothing is
+    stopped by the socket timeout (READ_TIMEOUT)."""
     length = resp.headers.get("Content-Length") if resp.headers else None
     if length and length.strip().isdigit() and int(length) > limit:
         raise c.CatalogueError(f"larger than {limit} bytes (Content-Length {int(length)})")
     deadline = time.monotonic() + seconds
+    read = getattr(resp, "read1", resp.read)
     chunks, total = [], 0
-    while chunk := resp.read(CHUNK):
+    while chunk := read(CHUNK):
         total += len(chunk)
         if total > limit:
             raise c.CatalogueError(f"larger than {limit} bytes")
@@ -424,8 +432,9 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
             entry["vendored_file"] = c.vendored_file(entry)
             files[entry["vendored_file"]] = body
             notes.append(f"The package is vendored: its bytes, read once from the branch build, are committed as "
-                         f"`{entry['vendored_file']}` ({len(body)} bytes), and no target reads the URL. A newer "
-                         "build of the same version is a new request that replaces the file and the sha256.")
+                         f"`{entry['vendored_file']}` ({len(body)} bytes), and no target reads the URL. A later "
+                         "build of the same version is not taken by a new request, which refuses a version "
+                         "igs.yaml holds: a pull request replaces the file and the sha256 by hand.")
     entry["targets"] = base["targets"]
     if req.unversioned_default:
         entry["unversioned_default"] = True
