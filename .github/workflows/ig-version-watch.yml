@@ -82,6 +82,26 @@ jobs:
             --body "$RUNNER_TEMP/body.md" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+      # A proposed entry that targets smile needs its seed files; the PR's
+      # Validate IG Catalogue check fails without them. A render that cannot
+      # place the entry is noted in the PR body for the person merging.
+      - name: Render the Smile seed
+        if: steps.watch.outputs.changed == 'true'
+        run: |
+          if ! python scripts/smile_seed.py > "$RUNNER_TEMP/seed.txt" 2>&1; then
+            cat "$RUNNER_TEMP/seed.txt"
+            {
+              echo
+              echo "**The Smile seed did not render** (\`python scripts/smile_seed.py\`); run it on this branch and commit what it writes:"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/seed.txt"
+              echo '```'
+            } >> "$RUNNER_TEMP/body.md"
+          else
+            cat "$RUNNER_TEMP/seed.txt"
+          fi
+
       - name: Note the freeze
         if: steps.watch.outputs.held == 'true'
         run: echo "::notice::Inside an event freeze; no PR opened or updated."
@@ -109,7 +129,7 @@ jobs:
               echo "::warning::PR #$pr ($BRANCH) has commits by $people; leaving it as it is. Merge or close it and the next run proposes again."
               exit 0
             fi
-            if git diff --quiet FETCH_HEAD -- igs.yaml igs.json; then
+            if git diff --quiet FETCH_HEAD -- igs.yaml igs.json module-config deploy/smilecdr/mapped-files.yaml; then
               echo "PR #$pr already proposes this change; nothing to push."
               exit 0
             fi
@@ -117,7 +137,7 @@ jobs:
 
           # From main: with no open PR, any earlier branch (a merged or closed PR's) is replaced.
           git checkout -B "$BRANCH"
-          git add igs.yaml igs.json
+          git add igs.yaml igs.json module-config deploy/smilecdr/mapped-files.yaml
           git commit --quiet -m "$TITLE" \
             -m "Found on packages.fhir.org by the IG version watcher (scripts/ig_watch.py). The targets follow each package's newest entry or its watch.targets; the person merging decides them and the unversioned default."
           if [ -n "$pr" ]; then
