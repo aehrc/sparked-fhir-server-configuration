@@ -1,6 +1,6 @@
 # ADR 0004: aucore stays on hl7.fhir.uv.extensions.r4 5.3.0
 
-- **Status**: Accepted. Decided by Kyle Pettigrew on 2 Dec 2026, after #148 pinned 5.4.1 and #149 removed it again.
+- **Status**: Accepted. Decided by Kyle Pettigrew on 2 Dec 2026, after #148 pinned 5.4.1 and #149 removed it again. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): aucore serves the 5.4.1 extension definitions; the rule against pinning any extensions pack stands.
 - **Technical scope**: the `aucore` node's package registry, Smile CDR 2026.05.R01 (HAPI FHIR 8.10.0). Follow-up: #154.
 
 ## Context
@@ -43,3 +43,16 @@ The check: list the canonical URLs of every resource in each extensions package,
 ## What would reopen it
 
 An IG we serve referencing a resource new in 5.4.1 or later (then #154), a Smile CDR upgrade whose HAPI version narrows the check to real built-ins, or #154 proving the install without SearchParameters on a local Smile.
+
+## Amendment, 12 Dec 2026
+
+Decided by Kyle Pettigrew on 12 Dec 2026, in #171, after the IG catalogue's dependency check (ADR 0005) read the live server: "the server exists to host the latest sparked IG's so it having 5.4.1 for 3.0.0 and 1.1.0 aucore and aups makes sense".
+
+**What the server holds.** DEFAULT has no 5.3.0 extension StructureDefinitions, and nothing seeds 5.3.0. It has the 5.4.1 ones, `status: active`, `meta.source` `hl7.fhir.uv.extensions.r4|5.4.1`, written at 2026-12-01 23:05 UTC: the aborted #148 roll installed the StructureDefinitions before `artifact-topic` stopped startup (sampled 12 Dec 2026: `11179-objectClass`, `bodySite`, `data-absent-reason`, `individual-genderIdentity`, `patient-interpreterRequired`).
+
+**What changes.**
+
+- The 5.4.1 extension definitions on DEFAULT are intended, not drift. An IG that declares an older extensions pack (5.2.0, 5.3.0) is served by them, as the IG catalogue's `dependency_overrides` record. The 5.3.0-versus-5.4.1 content check in Consequences is no longer needed for 5.4.1; a release that declares a later extensions pack still gets the same check against 5.4.1.
+- `hl7.fhir.uv.extensions.r4#5.4.1` is listed in the catalogue's `provided_by_smile`: present, wanted, and not seeded.
+
+**What still holds.** No seed pins an extensions pack. Besides `artifact-topic`, 5.4.1 carries `SearchParameter/workflow-EpisodeOfCare`, `status: draft`, with `Basic` among its bases, and 5.3.0 carries the same parameter. By the HAPI check described in Context, both match (`Basic:*`), so a 5.3.0 pin would likely abort startup too. That is read from the packages and the rule, not observed on a Smile. So a fresh node has no extension definitions until #154 installs the package without its SearchParameters.

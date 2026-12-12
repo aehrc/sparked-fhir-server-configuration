@@ -25,12 +25,22 @@
     },
     "hl7.fhir.uv.extensions.r4": {
       "title": "FHIR Extensions Pack"
+    },
+    "hl7.fhir.uv.ipa": {
+      "title": "International Patient Access"
+    },
+    "hl7.fhir.uv.xver-r5.r4": {
+      "title": "FHIR R5 cross-version extensions for R4"
     }
   },
   "provided_by_smile": [
     {
       "package": "hl7.fhir.r4.core",
       "version": "4.0.1"
+    },
+    {
+      "package": "hl7.fhir.uv.extensions.r4",
+      "version": "5.4.1"
     }
   ],
   "entries": [
@@ -94,6 +104,7 @@
       "package": "hl7.fhir.au.base",
       "version": "6.0.0",
       "targets": [
+        "smile",
         "tx-dev"
       ]
     },
@@ -191,6 +202,7 @@
       "package": "hl7.fhir.au.core",
       "version": "2.0.0",
       "targets": [
+        "smile",
         "tx-dev",
         "inferno-dev",
         "inferno"
@@ -404,35 +416,92 @@
       ]
     },
     {
-      "package": "hl7.fhir.uv.extensions.r4",
-      "version": "5.3.0",
+      "package": "hl7.fhir.uv.ipa",
+      "version": "1.1.0",
       "targets": [
         "smile"
       ]
+    },
+    {
+      "package": "hl7.fhir.uv.xver-r5.r4",
+      "version": "0.1.0",
+      "targets": [
+        "smile"
+      ],
+      "smile": {
+        "install_mode": "STORE_ONLY"
+      }
     }
   ],
   "dependency_overrides": [
     {
       "package": "hl7.fhir.uv.extensions.r4",
-      "version": "5.4.1",
-      "served_by": "hl7.fhir.uv.extensions.r4#5.3.0",
+      "version": "5.2.0",
+      "served_by": "hl7.fhir.uv.extensions.r4#5.4.1",
       "for": [
-        "hl7.fhir.au.base#7.0.0-preview1",
-        "hl7.fhir.au.core#3.0.0-preview1",
-        "hl7.fhir.au.ps#1.1.0-draft"
+        "hl7.fhir.au.base#6.0.0",
+        "hl7.fhir.au.core#2.0.0",
+        "hl7.fhir.uv.ipa#1.1.0",
+        "hl7.fhir.uv.xver-r5.r4#0.1.0"
       ],
-      "reason": "5.4.1 carries SearchParameter artifact-topic in a status HAPI 8.10.0 refuses, which aborts startup (#148, #149). None of the resources new in 5.4.1 is referenced by these IGs (ADR 0004's content diff; for AU PS it was run on the 1.1.0-draft CI build).",
+      "reason": "aucore serves the 5.4.1 extension definitions; no extensions pack can be seeded, because its SearchParameters abort startup (HAPI-2875).",
       "record": "docs/adr/0004-uv-extensions-5.3.0-on-aucore.md"
+    },
+    {
+      "package": "hl7.fhir.uv.extensions.r4",
+      "version": "5.3.0",
+      "served_by": "hl7.fhir.uv.extensions.r4#5.4.1",
+      "for": [
+        "hl7.fhir.au.base#6.1.1-draft",
+        "hl7.fhir.au.base#7.0.0-ballot1",
+        "hl7.fhir.au.core#2.1.0-draft",
+        "hl7.fhir.au.core#3.0.0-ballot1",
+        "hl7.fhir.au.ps#1.0.0",
+        "hl7.fhir.uv.ips#2.0.1"
+      ],
+      "reason": "aucore serves the 5.4.1 extension definitions; no extensions pack can be seeded, because its SearchParameters abort startup (HAPI-2875).",
+      "record": "docs/adr/0004-uv-extensions-5.3.0-on-aucore.md"
+    },
+    {
+      "package": "hl7.fhir.uv.extensions",
+      "version": "5.1.0-snapshot1",
+      "served_by": "hl7.fhir.uv.extensions.r4#5.4.1",
+      "for": [
+        "hl7.fhir.uv.smart-app-launch#2.2.0"
+      ],
+      "reason": "Version-neutral id of a pre-release snapshot; its R4 package carries the same canonical URLs, and aucore serves the 5.4.1 extension definitions.",
+      "record": "docs/adr/0004-uv-extensions-5.3.0-on-aucore.md"
+    },
+    {
+      "package": "hl7.terminology.r4",
+      "version": "6.2.0",
+      "served_by": "hl7.terminology.r4#7.5.0",
+      "for": [
+        "hl7.fhir.uv.ipa#1.1.0"
+      ],
+      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+    },
+    {
+      "package": "hl7.terminology.r4",
+      "version": "7.0.1",
+      "served_by": "hl7.terminology.r4#7.5.0",
+      "for": [
+        "hl7.fhir.au.base#6.0.0",
+        "hl7.fhir.au.core#2.0.0"
+      ],
+      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
       "version": "7.1.0",
       "served_by": "hl7.terminology.r4#7.5.0",
       "for": [
-        "hl7.fhir.uv.extensions.r4#5.3.0"
+        "hl7.fhir.uv.xver-r5.r4#0.1.0"
       ],
-      "reason": "aucore seeds one hl7.terminology.r4, 7.5.0, which #148 put in place of 7.3.0; code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/pull/148"
+      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -444,8 +513,8 @@
         "hl7.fhir.au.ps#1.0.0",
         "hl7.fhir.uv.ips#2.0.1"
       ],
-      "reason": "aucore seeds one hl7.terminology.r4, 7.5.0, which #148 put in place of 7.3.0; code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/pull/148"
+      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -455,8 +524,8 @@
         "hl7.fhir.au.base#7.0.0-ballot1",
         "hl7.fhir.au.core#3.0.0-ballot1"
       ],
-      "reason": "aucore seeds one hl7.terminology.r4, 7.5.0, which #148 put in place of 7.3.0; code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/pull/148"
+      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology",
@@ -465,52 +534,17 @@
       "for": [
         "hl7.fhir.uv.smart-app-launch#2.2.0"
       ],
-      "reason": "Version-neutral id; aucore seeds the R4 package only, with fetchDependencies off, so this id is never fetched.",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/pull/148"
-    },
-    {
-      "package": "hl7.fhir.uv.extensions",
-      "version": "5.1.0-snapshot1",
-      "served_by": "hl7.fhir.uv.extensions.r4#5.3.0",
-      "for": [
-        "hl7.fhir.uv.smart-app-launch#2.2.0"
-      ],
-      "reason": "Version-neutral id of a pre-release snapshot; aucore carries the R4 extensions pack only (ADR 0004).",
-      "record": "docs/adr/0004-uv-extensions-5.3.0-on-aucore.md"
-    },
-    {
-      "package": "hl7.fhir.uv.ipa",
-      "version": "1.1.0",
-      "served_by": "none",
-      "for": [
-        "hl7.fhir.au.core#2.1.0-draft",
-        "hl7.fhir.au.core#3.0.0-ballot1",
-        "hl7.fhir.au.core#3.0.0-preview1",
-        "hl7.fhir.uv.ips#2.0.1"
-      ],
-      "reason": "No ipa-patient StructureDefinition on DEFAULT; never seeded.",
+      "reason": "Version-neutral id; its R4 package carries the same canonical URLs, and aucore seeds the R4 package only, with fetchDependencies off.",
       "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     },
     {
-      "package": "hl7.fhir.uv.xver-r5.r4",
-      "version": "0.1.0",
-      "served_by": "none",
-      "for": [
-        "hl7.fhir.au.base#6.1.1-draft",
-        "hl7.fhir.au.base#7.0.0-ballot1",
-        "hl7.fhir.au.base#7.0.0-preview1"
-      ],
-      "reason": "No R5 cross-version extension StructureDefinitions on DEFAULT; never seeded.",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
-    },
-    {
-      "package": "hl7.fhir.au.core",
+      "package": "hl7.fhir.uv.smart-app-launch",
       "version": "2.0.0",
-      "served_by": "none",
+      "served_by": "hl7.fhir.uv.smart-app-launch#2.2.0",
       "for": [
-        "hl7.fhir.au.ps#1.0.0"
+        "hl7.fhir.uv.ipa#1.1.0"
       ],
-      "reason": "aucore carries AU Core 2.1.0-draft and later, not 2.0.0; the HL7 AU reference server carries 2.0.0.",
+      "reason": "aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.",
       "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     }
   ],

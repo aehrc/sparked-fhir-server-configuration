@@ -47,6 +47,10 @@ MAPPED_FILES = [
     ("package-aucore-3.0.0-preview1.json", "module-config/packages/package-aucore-3.0.0-preview1.json", SEEDING),
     ("package-hl7-terminology-7.5.0.json", "module-config/packages/package-hl7-terminology-7.5.0.json", SEEDING),
     ("package-smart-app-launch-2.2.0.json", "module-config/packages/package-smart-app-launch-2.2.0.json", SEEDING),
+    ("package-ipa-1.1.0.json", "module-config/packages/package-ipa-1.1.0.json", SEEDING),
+    ("package-xver-r5-r4-0.1.0.json", "module-config/packages/package-xver-r5-r4-0.1.0.json", SEEDING),
+    ("package-au-base-6.0.0.json", "module-config/packages/package-au-base-6.0.0.json", SEEDING),
+    ("package-aucore-2.0.0.json", "module-config/packages/package-aucore-2.0.0.json", SEEDING),
     # SMART post-authorize callback (post_authorize_script.file on smart_auth).
     ("smart-post-authorize.js", "module-config/smart-post-authorize.js", SEEDING),
     # Consent service enforcing the read-only DEFAULT partition (ADR 0001),

@@ -28,6 +28,12 @@
 #     validator resolves IGs from packages.fhir.org (runbook constraint 1,
 #     hl7au/au-fhir-inferno#130)
 #   - at most one unversioned_default and one planned release per package
+#   - a package with more than one STORE_AND_INSTALL smile entry names its
+#     unversioned_default among them: HAPI answers an unversioned canonical
+#     with the most recently updated copy, so an older version installed later
+#     takes over, and the apply (scripts/restore_unversioned_defaults.py, run by
+#     .github/workflows/restore-unversioned-defaults.yml after every roll)
+#     re-saves the unversioned_default version to put it back (ADR 0006)
 #   - every dependency a smile entry's package.json declares is a smile entry
 #     here, provided by Smile itself (provided_by_smile), or covered by a
 #     dependency_overrides entry that names the dependent in `for`; and every
@@ -38,7 +44,8 @@
 #     (module-config/) is a smile entry with the same install settings
 #
 # Merging a change that adds an entry opens its IG Release Tracking issue
-# (template 07) automatically (.github/workflows/ig-tracking-issues.yml).
+# (template 07) automatically (.github/workflows/ig-tracking-issues.yml); an
+# added smile entry older than its package's unversioned_default says so there.
 #
 # State recorded 12 Dec 2026 from: module-config/simplified-multinode.yaml
 # (aucore startup_installation_specs) and module-config/packages/; tx.dev
@@ -57,11 +64,19 @@ packages:
   hl7.fhir.uv.smart-app-launch: {title: SMART App Launch}
   hl7.terminology.r4: {title: HL7 Terminology}
   hl7.fhir.uv.extensions.r4: {title: FHIR Extensions Pack}
+  hl7.fhir.uv.ipa: {title: International Patient Access}
+  hl7.fhir.uv.xver-r5.r4: {title: FHIR R5 cross-version extensions for R4}
 
-# Packages Smile carries without a seed entry: the FHIR R4 core package,
-# from seed.base_validation_resources.
+# Packages aucore carries without a seed entry.
 provided_by_smile:
+  # From seed.base_validation_resources.
   - {package: hl7.fhir.r4.core, version: 4.0.1}
+  # The extension StructureDefinitions the aborted #148 roll installed on
+  # DEFAULT (meta.source hl7.fhir.uv.extensions.r4|5.4.1, 1 Dec 2026). Wanted
+  # (ADR 0004, amended 12 Dec 2026), but never seeded: the package's
+  # SearchParameters abort startup (HAPI-2875). A fresh node lacks them
+  # until #154.
+  - {package: hl7.fhir.uv.extensions.r4, version: 5.4.1}
 
 entries:
   # ---------------------------------------------------------------- AU Base
@@ -74,7 +89,9 @@ entries:
   - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
+  # Seeded on aucore as AU Core 2.0.0's base, for AU PS 1.0.0 (#171). Older
+  # than the unversioned default: the apply re-saves 7.0.0-preview1 (ADR 0006).
+  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.1.1-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.base, version: 7.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.base
@@ -97,7 +114,9 @@ entries:
   - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev, inferno-dev, inferno]}
+  # Seeded on aucore because AU PS 1.0.0 declares it (#171). Older than the
+  # unversioned default: the apply re-saves 3.0.0-preview1 (ADR 0006).
+  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
   - {package: hl7.fhir.au.core, version: 2.1.0-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.core, version: 3.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.core
@@ -180,41 +199,88 @@ entries:
       package_url: https://hl7.org/fhir/uv/ips/2.0.1/package.tgz
   - {package: hl7.fhir.uv.smart-app-launch, version: 2.2.0, targets: [smile]}
   - {package: hl7.terminology.r4, version: 7.5.0, targets: [smile]}
-  # ADR 0004 keeps aucore on 5.3.0, but nothing seeds it: it is not in
-  # startup_installation_specs. On 12 Dec 2026 DEFAULT held no 5.3.0
-  # extension StructureDefinitions; it held 5.4.1 ones (meta.source
-  # hl7.fhir.uv.extensions.r4|5.4.1, written 1 Dec 23:05 UTC by the aborted
-  # #148 roll). The entry states what ADR 0004 wants; #171 tracks the gap.
-  - {package: hl7.fhir.uv.extensions.r4, version: 5.3.0, targets: [smile]}
+  # Declared by AU Core 2.1.0-draft and later and IPS 2.0.1. Already in the
+  # package cache through IPS's fetchDependencies; seeded so it does not
+  # depend on that. No canonical URL overlaps another package (#171).
+  - {package: hl7.fhir.uv.ipa, version: 1.1.0, targets: [smile]}
+  # Declared by AU Base 6.0.0 and later. STORE_ONLY: 205 of its CodeSystems
+  # are older copies of HL7 Terminology ones, which would become the
+  # unversioned default if installed; from the package cache, the repository
+  # copies win (#171).
+  - package: hl7.fhir.uv.xver-r5.r4
+    version: 0.1.0
+    targets: [smile]
+    smile:
+      install_mode: STORE_ONLY
 
 # A dependency a smile entry declares, served by another package version
 # (served_by: <package>#<version>, itself a smile entry or provided_by_smile)
 # or knowingly not served (served_by: none). `for` names every dependent the
 # override was reviewed for: a new release that declares the same dependency
 # fails the check until someone reviews it and adds it to `for`.
+#
+# Kyle Pettigrew, 12 Dec 2026 (#171): aucore hosts the latest Sparked IGs, so
+# a shared package (extensions pack, HL7 Terminology, SMART App Launch)
+# declared at an older version is served by the newest one aucore carries; an
+# IG package missing at its declared version is seeded, and the unversioned
+# default is restored after it installs (ADR 0006).
 dependency_overrides:
   - package: hl7.fhir.uv.extensions.r4
-    version: 5.4.1
-    served_by: hl7.fhir.uv.extensions.r4#5.3.0
+    version: 5.2.0
+    served_by: hl7.fhir.uv.extensions.r4#5.4.1
     for:
-      - hl7.fhir.au.base#7.0.0-preview1
-      - hl7.fhir.au.core#3.0.0-preview1
-      - hl7.fhir.au.ps#1.1.0-draft
+      - hl7.fhir.au.base#6.0.0
+      - hl7.fhir.au.core#2.0.0
+      - hl7.fhir.uv.ipa#1.1.0
+      - hl7.fhir.uv.xver-r5.r4#0.1.0
+    reason: &ext-reason >-
+      aucore serves the 5.4.1 extension definitions; no extensions pack can be
+      seeded, because its SearchParameters abort startup (HAPI-2875).
+    record: &ext-record docs/adr/0004-uv-extensions-5.3.0-on-aucore.md
+  - package: hl7.fhir.uv.extensions.r4
+    version: 5.3.0
+    served_by: hl7.fhir.uv.extensions.r4#5.4.1
+    for:
+      - hl7.fhir.au.base#6.1.1-draft
+      - hl7.fhir.au.base#7.0.0-ballot1
+      - hl7.fhir.au.core#2.1.0-draft
+      - hl7.fhir.au.core#3.0.0-ballot1
+      - hl7.fhir.au.ps#1.0.0
+      - hl7.fhir.uv.ips#2.0.1
+    reason: *ext-reason
+    record: *ext-record
+  - package: hl7.fhir.uv.extensions
+    version: 5.1.0-snapshot1
+    served_by: hl7.fhir.uv.extensions.r4#5.4.1
+    for: [hl7.fhir.uv.smart-app-launch#2.2.0]
     reason: >-
-      5.4.1 carries SearchParameter artifact-topic in a status HAPI 8.10.0
-      refuses, which aborts startup (#148, #149). None of the resources new in
-      5.4.1 is referenced by these IGs (ADR 0004's content diff; for AU PS it
-      was run on the 1.1.0-draft CI build).
-    record: docs/adr/0004-uv-extensions-5.3.0-on-aucore.md
+      Version-neutral id of a pre-release snapshot; its R4 package carries the
+      same canonical URLs, and aucore serves the 5.4.1 extension definitions.
+    record: *ext-record
 
+  - package: hl7.terminology.r4
+    version: 6.2.0
+    served_by: hl7.terminology.r4#7.5.0
+    for: [hl7.fhir.uv.ipa#1.1.0]
+    reason: &tho-reason >-
+      aucore seeds one hl7.terminology.r4, the newest a served IG declares
+      (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev
+      (remote_term_svc).
+    record: &rule-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
+  - package: hl7.terminology.r4
+    version: 7.0.1
+    served_by: hl7.terminology.r4#7.5.0
+    for:
+      - hl7.fhir.au.base#6.0.0
+      - hl7.fhir.au.core#2.0.0
+    reason: *tho-reason
+    record: *rule-record
   - package: hl7.terminology.r4
     version: 7.1.0
     served_by: hl7.terminology.r4#7.5.0
-    for: [hl7.fhir.uv.extensions.r4#5.3.0]
-    reason: &tho-reason >-
-      aucore seeds one hl7.terminology.r4, 7.5.0, which #148 put in place of
-      7.3.0; code validation goes to tx.dev (remote_term_svc).
-    record: &tho-record https://github.com/aehrc/sparked-fhir-server-configuration/pull/148
+    for: [hl7.fhir.uv.xver-r5.r4#0.1.0]
+    reason: *tho-reason
+    record: *rule-record
   - package: hl7.terminology.r4
     version: 7.2.0
     served_by: hl7.terminology.r4#7.5.0
@@ -224,7 +290,7 @@ dependency_overrides:
       - hl7.fhir.au.ps#1.0.0
       - hl7.fhir.uv.ips#2.0.1
     reason: *tho-reason
-    record: *tho-record
+    record: *rule-record
   - package: hl7.terminology.r4
     version: 7.3.0
     served_by: hl7.terminology.r4#7.5.0
@@ -232,54 +298,19 @@ dependency_overrides:
       - hl7.fhir.au.base#7.0.0-ballot1
       - hl7.fhir.au.core#3.0.0-ballot1
     reason: *tho-reason
-    record: *tho-record
-
-  # SMART App Launch 2.2.0 names the version-neutral package ids. Their R4
-  # packages carry the same canonical URLs.
+    record: *rule-record
   - package: hl7.terminology
     version: 5.5.0
     served_by: hl7.terminology.r4#7.5.0
     for: [hl7.fhir.uv.smart-app-launch#2.2.0]
     reason: >-
-      Version-neutral id; aucore seeds the R4 package only, with
-      fetchDependencies off, so this id is never fetched.
-    record: *tho-record
-  - package: hl7.fhir.uv.extensions
-    version: 5.1.0-snapshot1
-    served_by: hl7.fhir.uv.extensions.r4#5.3.0
-    for: [hl7.fhir.uv.smart-app-launch#2.2.0]
-    reason: >-
-      Version-neutral id of a pre-release snapshot; aucore carries the R4
-      extensions pack only (ADR 0004).
-    record: docs/adr/0004-uv-extensions-5.3.0-on-aucore.md
+      Version-neutral id; its R4 package carries the same canonical URLs, and
+      aucore seeds the R4 package only, with fetchDependencies off.
+    record: *rule-record
 
-  # Declared, not seeded and not on DEFAULT on 12 Dec 2026. Validation against
-  # AU Core 3.0.0-preview1 and AU PS 1.1.0-draft reports no errors without
-  # them (sparked-status validate-good-* checks). Whether to seed them is #171.
-  - package: hl7.fhir.uv.ipa
-    version: 1.1.0
-    served_by: none
-    for:
-      - hl7.fhir.au.core#2.1.0-draft
-      - hl7.fhir.au.core#3.0.0-ballot1
-      - hl7.fhir.au.core#3.0.0-preview1
-      - hl7.fhir.uv.ips#2.0.1
-    reason: No ipa-patient StructureDefinition on DEFAULT; never seeded.
-    record: &gap-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
-  - package: hl7.fhir.uv.xver-r5.r4
-    version: 0.1.0
-    served_by: none
-    for:
-      - hl7.fhir.au.base#6.1.1-draft
-      - hl7.fhir.au.base#7.0.0-ballot1
-      - hl7.fhir.au.base#7.0.0-preview1
-    reason: No R5 cross-version extension StructureDefinitions on DEFAULT; never seeded.
-    record: *gap-record
-  - package: hl7.fhir.au.core
+  - package: hl7.fhir.uv.smart-app-launch
     version: 2.0.0
-    served_by: none
-    for: [hl7.fhir.au.ps#1.0.0]
-    reason: >-
-      aucore carries AU Core 2.1.0-draft and later, not 2.0.0; the HL7 AU
-      reference server carries 2.0.0.
-    record: *gap-record
+    served_by: hl7.fhir.uv.smart-app-launch#2.2.0
+    for: [hl7.fhir.uv.ipa#1.1.0]
+    reason: aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.
+    record: *rule-record
