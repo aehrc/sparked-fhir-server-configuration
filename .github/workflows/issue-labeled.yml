@@ -95,15 +95,21 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            // Text in HTML comments is not rendered, so the reviewer never saw it.
-            const body = checks.stripHtmlComments(issue.body || '');
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
+            core.setOutput('issue_number', issueNumber);
+            // Fields the requester can correct. The failure step posts these
+            // lines on the issue, so the requester sees what to change.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
             };
+
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
+            const extractField = form.field;
 
             const igName = extractField('Implementation Guide Name');
             const igVersion = extractField('IG Version');
@@ -171,7 +177,7 @@ jobs:
 
             const formatErrors = checks.checkIgRequest({ igName, igVersion, packageId, packageUrl });
             if (formatErrors.length) {
-              core.setFailed(`Issue fields are not in the expected format:\n- ${formatErrors.join('\n- ')}`);
+              refuse(formatErrors);
               return;
             }
 
@@ -438,13 +444,29 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
+
+            // Fields the requester can correct, written by the issue step.
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            const fieldErrors = fs.existsSync(fieldErrorsFile)
+              ? fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean)
+              : [];
+            const fieldErrorsComment = () => [
+              '**Automated PR Generation Not Run**',
+              '',
+              'Some fields of this issue are not in the expected format:',
+              '',
+              require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`).fieldErrorsBlock(fieldErrors),
+              '',
+              'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
+            ].join('\n');
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: `**Automated PR Generation Failed**
+              body: fieldErrors.length ? fieldErrorsComment() : `**Automated PR Generation Failed**
 
             The automation encountered an error while trying to generate the PR.
 
@@ -524,15 +546,21 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            // Text in HTML comments is not rendered, so the reviewer never saw it.
-            const body = checks.stripHtmlComments(issue.body || '');
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
+            core.setOutput('issue_number', issueNumber);
+            // Fields the requester can correct. The failure step posts these
+            // lines on the issue, so the requester sees what to change.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
             };
+
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
+            const extractField = form.field;
 
             const actionType = extractField('Action Type');
             const packageId = extractField('Package ID');
@@ -618,7 +646,7 @@ jobs:
               actionType, packageId, packageListUrl, displayName, versionMode, pinnedVersions, feedName
             });
             if (formatErrors.length) {
-              core.setFailed(`Issue fields are not in the expected format:\n- ${formatErrors.join('\n- ')}`);
+              refuse(formatErrors);
               return;
             }
 
@@ -887,13 +915,29 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
+
+            // Fields the requester can correct, written by the issue step.
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            const fieldErrors = fs.existsSync(fieldErrorsFile)
+              ? fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean)
+              : [];
+            const fieldErrorsComment = () => [
+              '**Automated PR Generation Not Run**',
+              '',
+              'Some fields of this issue are not in the expected format:',
+              '',
+              require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`).fieldErrorsBlock(fieldErrors),
+              '',
+              'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
+            ].join('\n');
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: `**Automated PR Generation Failed**
+              body: fieldErrors.length ? fieldErrorsComment() : `**Automated PR Generation Failed**
 
             The automation encountered an error while trying to generate the PR.
 
@@ -929,7 +973,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read # scripts/issue_field_checks.js
-      issues: read
+      issues: write # the refusal comment
     if: |
       (github.event_name == 'issues' &&
        github.event.label.name == 'approved' &&
@@ -965,7 +1009,7 @@ jobs:
                   repo: context.repo.repo,
                   issue_number: issueNumber
                 });
-                issueBody = issue.body;
+                issueBody = issue.body || '';
                 issueTitle = issue.title;
               } else {
                 issueBody = '';
@@ -976,24 +1020,30 @@ jobs:
               issueBody = context.payload.issue.body || '';
               issueTitle = context.payload.issue.title;
             }
-            // Text in HTML comments is not rendered, so the reviewer never saw it.
-            issueBody = checks.stripHtmlComments(issueBody);
+            core.setOutput('issue_number', issueNumber || '');
+            // Reasons the requester can act on. The failure step posts these
+            // lines on the issue.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(lines.join('\n'));
+            };
+
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issueBody);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
             if (context.eventName === 'issues' && !issueBody.includes('Load test data')) {
               core.setFailed('The issue does not request a test data load.');
               return;
             }
 
-            // Helper: read the value under a "### <label>" section of an issue-form body.
-            // Returns '' if the section is missing or GitHub rendered "_No response_".
+            // The value under a "### <label>" heading of the issue form body, or
+            // '' if the heading is missing or GitHub rendered "_No response_".
             function section(label) {
-              const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              const m = issueBody.match(new RegExp('###\\s*' + escaped + '\\s*\\n([\\s\\S]*?)(?=\\n###\\s|$)', 'i'));
-              if (!m) return '';
-              let v = m[1].trim();
-              if (/^_no response_$/i.test(v)) return '';
               // strip a surrounding code fence if GitHub rendered one
-              v = v.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
-              return v;
+              return form.field(label).replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
             }
 
             // Data source: explicit "Test Data Source URL" field, then the legacy fenced
@@ -1038,18 +1088,42 @@ jobs:
             if (fhirUrlMatch) {
               const urlError = checks.checkIssueTestDataUrl(fhirUrlMatch[1]);
               if (urlError) {
-                core.setFailed(`${urlError} Received: ${JSON.stringify(fhirUrlMatch[1].slice(0, 200))}`);
+                refuse([`${urlError} Received: ${JSON.stringify(checks.clip(fhirUrlMatch[1]))}`]);
                 return;
               }
               targetNode = 'aucore';
             }
             if (!targetNode) targetNode = 'aucore';
 
-            core.setOutput('issue_number', issueNumber || '');
             core.setOutput('data_source', dataSource);
             core.setOutput('upload_mode', uploadMode);
             core.setOutput('target_node', targetNode);
             core.setOutput('issue_title', issueTitle);
+
+      - name: Post refusal comment
+        if: failure() && steps.issue-details.outputs.issue_number != ''
+        uses: actions/github-script@v7
+        env:
+          ISSUE_NUMBER: ${{ steps.issue-details.outputs.issue_number }}
+        with:
+          script: |
+            const fs = require('fs');
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            if (!fs.existsSync(fieldErrorsFile)) return;
+            const { fieldErrorsBlock } = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+            const lines = fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean);
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: parseInt(process.env.ISSUE_NUMBER, 10),
+              body: [
+                '**Test Data Load Not Run**',
+                '',
+                fieldErrorsBlock(lines),
+                '',
+                'Please edit the issue to correct this. A maintainer then applies the `approved` label again.',
+              ].join('\n'),
+            });
 
   # ============================================================================
   # JOB: Execute Test Data Load (via reusable workflow)
@@ -1143,16 +1217,15 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            // Text in HTML comments is not rendered, so the reviewer never saw it.
-            const body = checks.stripHtmlComments(issue.body || '');
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
 
             const extractField = (label) => {
-              // Labels can contain regex metacharacters, e.g. "Tenant (optional)".
-              const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              const regex = new RegExp(`### ${escaped}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              let value = match ? match[1].trim() : '';
-              if (value === '_No response_') return '';
+              let value = form.field(label);
               // Requesters routinely wrap single-line answers in backticks, and the
               // raw value is passed straight to the CLI. A scope of "`system/*.*`"
               // matches no prefix in scopes_to_authorities and silently yields a
@@ -1200,7 +1273,7 @@ jobs:
               if (!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(candidate)) {
                 refuse([
                   'Tenant must be just the tenant (partition) name, such as VENDOR-X, or blank for DEFAULT. ' +
-                  `Received: ${JSON.stringify(tenantRaw.slice(0, 200))}`,
+                  `Received: ${JSON.stringify(checks.clip(tenantRaw))}`,
                 ]);
                 return;
               }
@@ -1483,14 +1556,14 @@ jobs:
             let body;
             if (fs.existsSync(fieldErrorsFile)) {
               // Fields the requester can correct, named with the values refused.
-              const { fenced } = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+              const { fieldErrorsBlock } = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
               const lines = fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean);
               body = [
                 '**SMART Client Registration Not Automated**',
                 '',
                 'Some fields of this issue are not in the expected format:',
                 '',
-                fenced(lines.map(l => `- ${l}`).join('\n')),
+                fieldErrorsBlock(lines),
                 '',
                 'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
               ].join('\n');

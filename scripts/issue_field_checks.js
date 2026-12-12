@@ -52,13 +52,78 @@ const TX_ACTION_TYPES = ['Add new package watch', 'Remove package watch', 'Modif
 const TX_VERSION_MODES = ['latest', 'all', 'pinned'];
 const SMART_CLIENT_TYPES = ['SMART App Launch', 'Backend Service'];
 
-// GitHub does not render HTML comments, so text inside one is invisible to
-// whoever reviews the issue. Remove them before reading any field, so the
-// automation acts only on what the reviewer saw. An unclosed comment hides the
-// rest of the body when rendered, and is removed to the end here too. "<!-->"
-// and "<!--->" are complete (empty) comments in CommonMark.
-function stripHtmlComments(body) {
-  return String(body || '').replace(/<!--(?:-?>|[\s\S]*?(?:-->|$))/g, '');
+// Issue forms produce plain values: one "### Label" heading line per field,
+// then the value. HTML (tags, comments, declarations, processing
+// instructions, CDATA) and link reference definitions can render differently
+// from their source text, so a body that holds any of them is not read at
+// all: a "<" followed by a letter, "/", "!" or "?", or a line that starts
+// (after any list or quote markers) with "[label]:". A plain "<", such as
+// "< 5", is accepted.
+const MARKUP = /<[A-Za-z/!?]/;
+const LINK_REFERENCE_DEFINITION = /^[ \t>*+\-\d.)]*\[(?:\\.|[^\]\\])+\]:/m;
+// A field heading: "### Label" as a whole line, up to three spaces of indent
+// and an optional closing run of "#".
+const FIELD_HEADING = /^ {0,3}###[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
+const MARKUP_MESSAGE =
+  'The issue body contains HTML or a link reference definition ([label]: ...), which the automation ' +
+  'does not read. Issue form fields take plain text only; edit the issue to remove it.';
+
+// Read the fields of an issue form body. Returns { errors, field }: errors
+// lists the reasons the body is not read (markup, or a field heading that
+// appears more than once), and field(label) returns the value under the
+// "### label" heading line, trimmed, or "" when the heading is absent or
+// GitHub rendered "_No response_". Labels match case-insensitively. A caller
+// stops when errors is not empty, before using any value.
+function readIssueForm(body) {
+  const text = String(body || '').replace(/\r\n?/g, '\n');
+  const errors = [];
+  if (MARKUP.test(text) || LINK_REFERENCE_DEFINITION.test(text)) errors.push(MARKUP_MESSAGE);
+
+  const sections = new Map();
+  const repeated = new Set();
+  let current = null;
+  for (const line of text.split('\n')) {
+    const heading = FIELD_HEADING.exec(line);
+    if (heading) {
+      const key = heading[1].toLowerCase();
+      if (sections.has(key)) repeated.add(heading[1]);
+      current = sections.has(key) ? null : [];
+      if (current) sections.set(key, current);
+    } else if (current) {
+      current.push(line);
+    }
+  }
+  // Headings are named only when they are plain words, since some callers
+  // post these lines outside a code block.
+  for (const label of repeated) {
+    errors.push(/^[A-Za-z0-9 ()._-]{1,100}$/.test(label)
+      ? `The heading "### ${label}" appears more than once; each field must appear once.`
+      : 'A field heading appears more than once; each field must appear once.');
+  }
+
+  const field = (label) => {
+    const lines = sections.get(String(label).toLowerCase());
+    const value = lines ? lines.join('\n').trim() : '';
+    return value === '_No response_' ? '' : value;
+  };
+  return { errors, field };
+}
+
+// Shorten a value echoed back in an issue comment.
+function clip(value, max = 200) {
+  const s = String(value);
+  return s.length > max ? `${s.slice(0, max)}... (${s.length - max} more characters)` : s;
+}
+
+// Field errors for an issue comment: a bulleted list in a fenced block, at
+// most maxLength characters of list, well under GitHub's 65,536-character
+// limit on a comment body.
+function fieldErrorsBlock(lines, maxLength = 10000) {
+  let text = lines.map(l => `- ${l}`).join('\n');
+  if (text.length > maxLength) {
+    text = `${text.slice(0, maxLength)}\n[${text.length - maxLength} more characters not shown]`;
+  }
+  return fenced(text);
 }
 
 // Wrap text in a fenced code block for an issue comment, with a fence longer
@@ -68,6 +133,12 @@ function fenced(text) {
   const longest = runs.reduce((n, r) => Math.max(n, r.length), 0);
   const fence = '`'.repeat(Math.max(3, longest + 1));
   return `${fence}\n${text}\n${fence}`;
+}
+
+// The first ten refused values, each shortened, for an error line.
+function notAccepted(values) {
+  const shown = values.slice(0, 10).map(v => clip(v, 100)).join(' ');
+  return values.length > 10 ? `${shown} (and ${values.length - 10} more)` : shown;
 }
 
 function check(errors, value, pattern, message) {
@@ -137,7 +208,7 @@ function checkSmartClient({ clientId, clientName, clientType, redirectUris, scop
     if (bad.length) {
       errors.push(
         'Redirect URIs must be one URL per line, each https://, or http:// on localhost, 127.0.0.1 or [::1] only. ' +
-        `Not accepted: ${bad.slice(0, 10).join(' ')}`);
+        `Not accepted: ${notAccepted(bad)}`);
     }
   }
   if (scopes) {
@@ -146,7 +217,7 @@ function checkSmartClient({ clientId, clientName, clientType, redirectUris, scop
       errors.push(
         'Scopes must be a space-separated list of SMART scopes, such as ' +
         'launch/patient patient/*.read openid fhirUser offline_access or system/*.read. ' +
-        `Not accepted: ${bad.slice(0, 10).join(' ')}`);
+        `Not accepted: ${notAccepted(bad)}`);
     }
   }
   check(errors, contactEmail, EMAIL,
@@ -223,5 +294,5 @@ function checkIssueTestDataUrl(url) {
 
 module.exports = {
   checkIgRequest, checkTxRequest, checkSmartClient, isScope, isRedirectUri,
-  checkTenantRequester, checkTenantRegistry, stripHtmlComments, fenced, checkIssueTestDataUrl,
+  checkTenantRequester, checkTenantRegistry, readIssueForm, clip, fenced, fieldErrorsBlock, checkIssueTestDataUrl,
 };

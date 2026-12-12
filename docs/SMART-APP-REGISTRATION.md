@@ -70,6 +70,8 @@ Best for: Connectathon participants, external developers
    - **Scopes**: Space-separated SMART scopes: v1 or v2 resource scopes (`patient/`, `user/` or `system/`), plus `launch`, `launch/patient`, `launch/encounter`, `openid`, `fhirUser`, `profile`, `offline_access` and `online_access`
    - **Contact Email**: Your email
    - **Tenant (optional)**: blank for `DEFAULT`; any other tenant is registered automatically only for the GitHub accounts listed for it in [`.github/smart-client-tenants.json`](../.github/smart-client-tenants.json), and otherwise passed to a maintainer
+
+   Field values are plain text. An issue whose body holds HTML (including `<!-- -->` comments) or a link reference definition (`[label]: ...`) is sent back for editing rather than registered.
 4. Submit the issue
 5. Wait for admin review and `ready-for-automation` label
 6. Automation registers the client and posts details to your issue (~1 minute), including the client type, tenant, scopes and redirect URIs it registered

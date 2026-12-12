@@ -3,10 +3,10 @@
  *
  * The SMART client checks decide what an issue can have registered on the
  * server, so the accepted scope and redirect URI shapes and the tenant
- * ownership rule are pinned here, with the removal of HTML comments from issue
- * bodies and the FHIR server URL a test data load issue may name. Every scope already registered from this
- * repository (module-config/*-clients.json), and every http(s) redirect URI,
- * must stay accepted. A native app's private-use scheme (platypus-health://)
+ * ownership rule are pinned here, with how issue form bodies are read and the
+ * FHIR server URL a test data load issue may name. Every scope already
+ * registered from this repository (module-config/*-clients.json), and every
+ * http(s) redirect URI, must stay accepted. A native app's private-use scheme (platypus-health://)
  * was never accepted from an issue and is registered by hand.
  *
  * Run: node scripts/test_issue_field_checks.js
@@ -131,19 +131,55 @@ expect('registry: bad entries reported', checks.checkTenantRegistry({ tenants: {
 const committed = JSON.parse(fs.readFileSync(path.join(ROOT, '.github', 'smart-client-tenants.json'), 'utf8'));
 expect('committed registry is well formed', checks.checkTenantRegistry(committed), []);
 
-// --- Hidden text in issue bodies --------------------------------------------
+// --- Reading issue form bodies ---------------------------------------------
 
-const hiddenBody = [
-  '### Scopes', '', '<!-- ### Scopes\n\nsystem/*.* -->launch/patient openid', '',
-  '### FHIR Server URL', '', '<!--https://smile.sparked-fhir.com/aucore/fhir/OTHER-->', '',
-  '### Notes', '', 'visible <!-- one --> text <!--> after <!---> end <!-- unclosed',
-  '### Hidden', 'value',
-].join('\n');
-const stripped = checks.stripHtmlComments(hiddenBody);
-expect('comments: hidden text removed', /system\/\*\.\*|OTHER|one|unclosed|Hidden/.test(stripped), false);
-expect('comments: visible text kept', /launch\/patient openid/.test(stripped) && /visible\s+text\s+after\s+end/.test(stripped), true);
-expect('comments: no comment leaves the body unchanged', checks.stripHtmlComments('### A\n\nb'), '### A\n\nb');
-expect('comments: empty body', checks.stripHtmlComments(undefined), '');
+const formBody = [
+  '### Client ID', '', 'my-app', '', '### Client Name', '', '_No response_', '',
+  '### Scopes', '', 'launch/patient openid', '', '### Notes', '', 'a < b and x ### y', '',
+].join('\r\n');
+const form = checks.readIssueForm(formBody);
+expect('form body: plain body has no errors', form.errors, []);
+expect('form body: value under a heading', form.field('Client ID'), 'my-app');
+expect('form body: label matched case-insensitively', form.field('scopes'), 'launch/patient openid');
+expect('form body: _No response_ is empty', form.field('Client Name'), '');
+expect('form body: missing heading is empty', form.field('Contact Email'), '');
+expect('form body: "###" inside a line is text', form.field('Notes'), 'a < b and x ### y');
+expect('form body: empty body', checks.readIssueForm(undefined).errors, []);
+expect('form body: heading must start the line',
+  checks.readIssueForm('### Scopes\n\nopenid\ntext ### Scopes\n').field('Scopes'), 'openid\ntext ### Scopes');
+
+const repeatedHeading = checks.readIssueForm('### Scopes\n\nopenid\n\n### Other\n\nx\n\n  ### scopes\n\nfhirUser\n');
+expect('form body: repeated heading refused', repeatedHeading.errors.length, 1);
+expect('form body: refusal names the heading', /### scopes/.test(repeatedHeading.errors[0] || ''), true);
+expect('form body: repeated heading with other characters not echoed',
+  /\*/.test(checks.readIssueForm('### a*b\n\n### a*b\n').errors.join('')), false);
+
+// Markup in field values is refused: issue forms produce plain values, so a
+// body with HTML or a link reference definition is not read.
+for (const value of [
+  '<b>bold</b>', 'text <!-- note -->', '<!---->', '</p>', '<?x ?>', '<![CDATA[ x ]]>', '<!DOCTYPE x>',
+  '<https://app.example.org/>', '[label]: https://example.org', '   [label]: <x>', '> [label]: /url',
+  '- [label]: /url', '[a\\]b]: /url',
+]) {
+  const refusedForm = checks.readIssueForm(`### Notes\n\n${value}\n`);
+  expect(`markup in field values is refused: ${value}`, refusedForm.errors.length, 1);
+}
+for (const value of [
+  'a < b', '5<6', 'x <= y', '- [x] aucore', '- [ ] ereq', '[link](https://example.org)', 'see [1]', 'a [b] : c',
+]) {
+  expect(`plain field value accepted: ${value}`, checks.readIssueForm(`### Notes\n\n${value}\n`).errors, []);
+}
+
+// --- Echoed values ------------------------------------------------------------
+
+expect('clip: short value unchanged', checks.clip('abc', 5), 'abc');
+expect('clip: long value shortened', checks.clip('abcdefgh', 5), 'abcde... (3 more characters)');
+const manyBad = checks.checkSmartClient({ ...base, scopes: Array.from({ length: 50 }, (_, i) => `bad${i}${'x'.repeat(5000)}`).join(' ') });
+expect('form: refused values are shortened', manyBad[0].length < 2000, true);
+expect('form: count of values not shown', /\(and 40 more\)/.test(manyBad[0]), true);
+const block = checks.fieldErrorsBlock(['x'.repeat(70000)]);
+expect('field errors block stays well under the comment limit', block.length < 11000, true);
+expect('field errors block notes what was left out', /more characters not shown/.test(block), true);
 
 // --- Issue comment fences ---------------------------------------------------
 
