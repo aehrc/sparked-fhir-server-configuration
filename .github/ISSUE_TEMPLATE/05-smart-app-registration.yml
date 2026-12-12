@@ -73,7 +73,7 @@ body:
         One URI per line. **Required for SMART App Launch** clients.
         Not needed for Backend Service clients.
         Include both production and development URIs. Each must be `https://`;
-        `http://` is accepted on `localhost` and `127.0.0.1` only, for local testing.
+        `http://` is accepted on `localhost`, `127.0.0.1` and `[::1]` only, for local testing.
       placeholder: |
         https://my-app.example.com/callback
         http://localhost:3000/callback

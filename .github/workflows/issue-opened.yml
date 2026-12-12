@@ -217,7 +217,8 @@ jobs:
               issue_number: issueNumber
             });
 
-            const body = issue.body || '';
+            // Text in HTML comments is not rendered, so the reviewer never saw it.
+            const body = checks.stripHtmlComments(issue.body || '');
 
             const extractField = (label) => {
               const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
@@ -548,7 +549,8 @@ jobs:
               issue_number: issueNumber
             });
 
-            const body = issue.body || '';
+            // Text in HTML comments is not rendered, so the reviewer never saw it.
+            const body = checks.stripHtmlComments(issue.body || '');
 
             const extractField = (label) => {
               const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
