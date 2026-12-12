@@ -337,14 +337,14 @@ def pr_title(p: Plan, data: dict) -> str:
 def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: str | None = None) -> str:
     added = {c.entry_ref(a.entry) for a in p.additions}
     out = [
-        "Opened by the IG version watcher (`.github/workflows/ig-version-watch.yml`, "
-        "[ADR 0005](docs/adr/0005-ig-catalogue-and-repo-roles.md)): packages.fhir.org has published "
-        "versions of catalogue packages that igs.yaml does not hold yet.",
+        "Opened by the IG version watcher (`.github/workflows/ig-version-watch.yml`, ADR 0005): "
+        "packages.fhir.org has published versions of catalogue packages that igs.yaml does not hold yet.",
         "",
         "**The person merging decides the targets and the unversioned default.** Each new entry copies the "
         "targets (and smile install mode) of its package's newest entry, comes from the registry, and moves no "
         "`unversioned_default`. Edit igs.yaml on this branch, re-render igs.json "
-        "(`python scripts/ig_catalogue.py`) and push. Merging opens each version's IG Release Tracking issue.",
+        "(`python scripts/ig_catalogue.py`) and push; once a person has pushed, the watcher leaves the branch "
+        "alone. Merging opens each version's IG Release Tracking issue.",
         "",
     ]
     if p.additions:
