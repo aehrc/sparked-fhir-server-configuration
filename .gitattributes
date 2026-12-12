@@ -1,2 +1,4 @@
 # Rendered from igs.yaml by scripts/ig_catalogue.py; collapsed in PR diffs.
 igs.json linguist-generated=true
+# Vendored IG packages (ADR 0005, third amendment): binary, never diffed or merged.
+ig-packages/*.tgz binary

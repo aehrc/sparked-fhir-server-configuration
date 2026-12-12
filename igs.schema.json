@@ -138,8 +138,18 @@
         "package": {"$ref": "#/$defs/package_id"},
         "version": {"$ref": "#/$defs/version"},
         "source": {
-          "description": "registry (packages.fhir.org, the default) or the https URL of a package outside it.",
+          "description": "registry (packages.fhir.org, the default) or the https URL of a package outside it: on hl7.org.au (or packages.fhir.org, packages2.fhir.org), or a branch build https://build.fhir.org/ig/hl7au/<repo>/branches/<branch>/package.tgz, which is mutable and so is vendored (vendored_file) and targets smile only. staging.hl7.org.au is refused: it serves plain http only.",
           "anyOf": [{"const": "registry"}, {"$ref": "#/$defs/https_url"}]
+        },
+        "sha256": {
+          "description": "The sha256 of the package's bytes, lower-case hex: of the committed file when vendored_file is set, else of the package at the source (packages.fhir.org, or the source URL). Required on every entry but a planned one not published yet. Whoever downloads the package checks it (ADR 0005, third amendment).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "vendored_file": {
+          "description": "The package itself, committed to this repository at ig-packages/<package>-<version>.tgz (at most 20 MiB) and matching sha256. Every target reads this copy, never the source URL; Smile's comes through its customerlib bucket (scripts/smile_seed.py renders the wiring). Required for a branch build (ADR 0005, third amendment).",
+          "type": "string",
+          "pattern": "^ig-packages/[a-z][a-z0-9.-]*-[0-9][0-9A-Za-z.-]*\\.tgz$"
         },
         "targets": {
           "type": "array",
@@ -207,17 +217,44 @@
           }
         }
       },
-      "if": {
-        "required": ["source"],
-        "properties": {"source": {"not": {"const": "registry"}}}
-      },
-      "then": {
-        "properties": {
-          "targets": {
-            "not": {"contains": {"enum": ["inferno-dev", "inferno"]}}
+      "allOf": [
+        {
+          "if": {
+            "required": ["source"],
+            "properties": {"source": {"not": {"const": "registry"}}}
+          },
+          "then": {
+            "properties": {
+              "targets": {
+                "not": {"contains": {"enum": ["inferno-dev", "inferno"]}}
+              }
+            }
           }
+        },
+        {
+          "description": "A branch build: an hl7au branch on build.fhir.org, vendored, for smile only (never tx-dev).",
+          "if": {
+            "required": ["source"],
+            "properties": {"source": {"pattern": "^https://[Bb][Uu][Ii][Ll][Dd]\\.[Ff][Hh][Ii][Rr]\\.[Oo][Rr][Gg][/:]"}}
+          },
+          "then": {
+            "required": ["vendored_file"],
+            "properties": {
+              "source": {"pattern": "^https://build\\.fhir\\.org/ig/hl7au/[A-Za-z0-9_-][A-Za-z0-9._-]*/branches/[A-Za-z0-9_-][A-Za-z0-9._-]*/package\\.tgz$"},
+              "targets": {"items": {"const": "smile"}}
+            }
+          }
+        },
+        {
+          "description": "sha256 on every entry but a planned one not published yet.",
+          "if": {"not": {"required": ["planned"]}},
+          "then": {"required": ["sha256"]}
+        },
+        {
+          "if": {"required": ["vendored_file"]},
+          "then": {"required": ["sha256"]}
         }
-      }
+      ]
     },
     "override": {
       "type": "object",
