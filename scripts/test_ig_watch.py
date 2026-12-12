@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Tests for scripts/ig_watch.py. Run: python scripts/test_ig_watch.py
+
+No network: packages.fhir.org is served from memory."""
+
+from __future__ import annotations
+
+import datetime as dt
+import io
+import json
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import ig_catalogue as c  # noqa: E402
+import ig_watch as w  # noqa: E402
+
+NOW = dt.datetime(2026, 12, 14, 9, 0, tzinfo=dt.timezone.utc)
+
+CATALOGUE = """\
+# yaml-language-server: $schema=igs.schema.json
+# A comment that must survive.
+schema_version: 1
+
+packages:
+  hl7.fhir.au.base: {title: AU Base}
+  hl7.fhir.au.core: {title: AU Core}
+  hl7.fhir.au.ps: {title: AU Patient Summary}
+  hl7.terminology.r4: {title: HL7 Terminology}
+  hl7.fhir.uv.xver-r5.r4: {title: FHIR R5 cross-version extensions for R4}
+
+provided_by_smile:
+  - {package: hl7.fhir.r4.core, version: 4.0.1}
+
+entries:
+  # ---------------------------------------------------------------- AU Base
+  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
+
+  # ---------------------------------------------------------------- AU Core
+  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev]}
+  - package: hl7.fhir.au.core
+    version: 3.0.0-preview1
+    targets: [smile, tx-dev, inferno-dev, inferno]
+    unversioned_default: true
+    # Kept until sparked-status shows every stage.
+    planned:
+      expected: 2026-12-08
+      source: https://example.org/core
+      confirmed: 2026-12-01
+
+  # ---------------------------------------------------------------- AU PS
+  - {package: hl7.fhir.au.ps, version: 1.0.0, targets: [tx-dev]}
+  - package: hl7.fhir.au.ps
+    version: 1.1.0-draft
+    # Staged before packages.fhir.org had it.
+    source: https://staging.example.org/ps/package.tgz
+    targets: [tx-dev]
+    planned:
+      expected: 2026-12-20
+      source: https://example.org/ps
+      confirmed: 2026-12-02
+
+  # ---------------------------------------------------------------- dependencies
+  - {package: hl7.terminology.r4, version: 7.5.0, targets: [smile]}
+  - package: hl7.fhir.uv.xver-r5.r4
+    version: 0.1.0
+    targets: [smile]
+    smile:
+      install_mode: STORE_ONLY
+
+dependency_overrides: []
+"""
+
+
+def tgz(dependencies: dict[str, str]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        body = json.dumps({"name": "x", "version": "1.0.0", "dependencies": dependencies}).encode()
+        info = tarfile.TarInfo("package/package.json")
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+    return buf.getvalue()
+
+
+class Registry:
+    """packages.fhir.org from memory: {package: {version: dependencies}}."""
+
+    def __init__(self, packages: dict[str, dict[str, dict[str, str]]]):
+        self.packages = packages
+        self.urls: list[str] = []
+
+    def __call__(self, url: str) -> bytes:
+        self.urls.append(url)
+        path = url.removeprefix(c.REGISTRY + "/").split("/")
+        if len(path) == 1:
+            if path[0] not in self.packages:
+                raise OSError(f"404 {url}")
+            return json.dumps({"name": path[0], "versions": {v: {} for v in self.packages[path[0]]}}).encode()
+        return tgz(self.packages[path[0]][path[1]])
+
+
+def registry(**extra: dict[str, dict[str, str]]) -> Registry:
+    """The versions CATALOGUE already holds, plus `extra` (package ids with _
+    for .), as {package: {version: dependencies}}."""
+    packages = {
+        "hl7.fhir.au.base": {"6.0.0": {}},
+        "hl7.fhir.au.core": {"2.0.0": {}, "3.0.0-preview1": {}},
+        "hl7.fhir.au.ps": {"1.0.0": {}},
+        "hl7.terminology.r4": {"7.5.0": {}},
+        "hl7.fhir.uv.xver-r5.r4": {"0.1.0": {}},
+    }
+    for key, versions in extra.items():
+        packages.setdefault(key.replace("_", "."), {}).update(versions)
+    return Registry(packages)
+
+
+class Workspace:
+    """igs.yaml, igs.json and an events directory in a temporary directory."""
+
+    def __init__(self, text: str = CATALOGUE, freeze: tuple[str, str] | None = None):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.catalogue = root / "igs.yaml"
+        self.rendered = root / "igs.json"
+        self.events = root / "events"
+        self.events.mkdir()
+        self.catalogue.write_text(text, encoding="utf-8")
+        self.rendered.write_text("{}\n", encoding="utf-8")
+        if freeze:
+            (self.events / "2026-12-test.yaml").write_text(
+                f'freeze:\n  start: "{freeze[0]}"\n  end: "{freeze[1]}"\n  covers: [everything]\n', encoding="utf-8")
+
+    def run(self, fetch, **kw) -> w.Result:
+        logs: list[str] = []
+        kw.setdefault("now", NOW)
+        result = w.run(catalogue=self.catalogue, rendered=self.rendered, events_dir=self.events, fetch=fetch,
+                       seeded=[], log=logs.append, **kw)
+        result.logs = logs
+        return result
+
+    def data(self) -> dict:
+        return c.load(self.catalogue.read_text(encoding="utf-8"))
+
+    def close(self):
+        self.tmp.cleanup()
+
+
+class VersionOrderTests(unittest.TestCase):
+    def test_semver_precedence(self):
+        order = ["2.0.0", "3.0.0-ballot1", "3.0.0-draft", "3.0.0-preview1", "3.0.0-preview2", "3.0.0", "3.0.1",
+                 "10.0.0"]
+        self.assertEqual(sorted(reversed(order), key=w.version_key), order)
+
+    def test_numeric_identifiers_sort_numerically_and_before_words(self):
+        self.assertLess(w.version_key("1.0.0-2"), w.version_key("1.0.0-10"))
+        self.assertLess(w.version_key("1.0.0-10"), w.version_key("1.0.0-a"))
+        self.assertLess(w.version_key("1.0.0-a"), w.version_key("1.0.0-a.1"))
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace()
+
+    def tearDown(self):
+        self.ws.close()
+
+    def test_a_new_version_is_added_after_its_package_with_the_newest_targets(self):
+        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {"hl7.fhir.au.base": "6.0.0"}}))
+        self.assertTrue(result.changed)
+        text = self.ws.catalogue.read_text(encoding="utf-8")
+        self.assertIn("  - {package: hl7.fhir.au.core, version: 3.0.0, targets: [smile, tx-dev, inferno-dev, "
+                      "inferno]}\n\n  # ------", text, "added as one flow line after the package's last entry")
+        self.assertIn("# A comment that must survive.\n", text)
+        self.assertIn("    # Kept until sparked-status shows every stage.\n", text)
+        added = next(e for e in self.ws.data()["entries"] if e["version"] == "3.0.0")
+        self.assertNotIn("unversioned_default", added)
+        self.assertNotIn("source", added)
+        default = [e["version"] for e in self.ws.data()["entries"] if e.get("unversioned_default")]
+        self.assertEqual(default, ["3.0.0-preview1"], "the unversioned default does not move")
+        self.assertEqual(json.loads(self.ws.rendered.read_text())["entries"], self.ws.data()["entries"])
+        self.assertIn("Add AU Core 3.0.0 to the IG catalogue", result.title)
+
+    def test_older_versions_the_catalogue_lacks_are_not_backfilled(self):
+        result = self.ws.run(registry(hl7_fhir_au_core={"1.0.0": {}, "2.1.0-draft": {}, "3.0.0-ballot1": {}},
+                                      hl7_fhir_au_base={"5.0.0": {}}))
+        self.assertFalse(result.changed)
+        self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
+        self.assertEqual(self.ws.rendered.read_text(), "{}\n", "igs.json untouched")
+
+    def test_an_unpublished_planned_version_is_not_the_floor(self):
+        # AU PS 1.1.0-draft is planned and not on the registry yet; a 1.0.1
+        # fix published meanwhile is still new.
+        result = self.ws.run(registry(hl7_fhir_au_ps={"1.0.1": {}}))
+        self.assertEqual([w.c.entry_ref(a.entry) for a in result.plan.additions], ["hl7.fhir.au.ps#1.0.1"])
+
+    def test_a_planned_version_on_the_registry_is_promoted_not_duplicated(self):
+        result = self.ws.run(registry(hl7_fhir_au_ps={"1.1.0-draft": {}}))
+        self.assertTrue(result.changed)
+        entries = [e for e in self.ws.data()["entries"] if e["package"] == "hl7.fhir.au.ps"]
+        self.assertEqual([e["version"] for e in entries], ["1.0.0", "1.1.0-draft"], "no duplicate")
+        promoted = entries[1]
+        self.assertNotIn("source", promoted, "it now comes from the registry")
+        self.assertIn("planned", promoted, "the planned block stays (igs.schema.json)")
+        text = self.ws.catalogue.read_text(encoding="utf-8")
+        self.assertNotIn("Staged before packages.fhir.org had it", text, "the source's comment goes with it")
+        self.assertIn("## Planned versions now on packages.fhir.org", result.body)
+        self.assertIn("`hl7.fhir.au.ps#1.1.0-draft` (was `https://staging.example.org/ps/package.tgz`)", result.body)
+
+    def test_a_planned_flow_entry_is_promoted_in_place(self):
+        line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://example.org/b.tgz, targets: [tx-dev], "
+                "planned: {expected: 2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n")
+        self.ws.close()
+        self.ws = Workspace(CATALOGUE.replace(
+            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n",
+            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n" + line))
+        self.ws.run(registry(hl7_fhir_au_base={"7.0.0": {}}))
+        self.assertIn("  - {package: hl7.fhir.au.base, version: 7.0.0, targets: [tx-dev], planned: {expected: "
+                      "2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n",
+                      self.ws.catalogue.read_text(encoding="utf-8"))
+
+    def test_a_planned_registry_version_that_is_published_needs_no_change(self):
+        # AU Core 3.0.0-preview1 is planned, from the registry, and published.
+        result = self.ws.run(registry())
+        self.assertFalse(result.changed)
+        self.assertIn("published: planned hl7.fhir.au.core#3.0.0-preview1 is on packages.fhir.org; "
+                      "igs.yaml already holds it", result.logs)
+
+    def test_no_new_version_gives_no_pr_content(self):
+        result = self.ws.run(registry())
+        self.assertFalse(result.changed)
+        self.assertEqual((result.title, result.body), ("", ""))
+        self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
+        self.assertIn("no new versions", result.logs)
+
+    def test_a_flow_entry_package_keeps_its_smile_install_mode_but_not_its_url(self):
+        text = CATALOGUE.replace(
+            "    smile:\n      install_mode: STORE_ONLY\n",
+            "    smile:\n      install_mode: STORE_ONLY\n      package_url: https://example.org/xver.tgz\n")
+        self.ws.close()
+        self.ws = Workspace(text)
+        result = self.ws.run(registry(**{"hl7.fhir.uv.xver-r5.r4": {"0.2.0": {}}}))
+        added = next(e for e in self.ws.data()["entries"] if e["version"] == "0.2.0")
+        self.assertEqual(added["smile"], {"install_mode": "STORE_ONLY"})
+        self.assertIn("{package: hl7.fhir.uv.xver-r5.r4, version: 0.2.0, targets: [smile], "
+                      "smile: {install_mode: STORE_ONLY}}\n\ndependency_overrides", self.ws.catalogue.read_text())
+        self.assertIn("Smile install settings (copied from 0.1.0): {install_mode: STORE_ONLY}", result.body)
+
+    def test_retired_entries_are_not_the_source_of_targets(self):
+        text = CATALOGUE.replace(
+            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n",
+            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n"
+            "  - package: hl7.fhir.au.base\n    version: 6.1.0\n    targets: [smile]\n"
+            "    retired: {reason: gone, record: https://example.org/r}\n")
+        self.ws.close()
+        self.ws = Workspace(text)
+        self.ws.run(registry(hl7_fhir_au_base={"6.1.0": {}, "7.0.0": {}}))
+        added = next(e for e in self.ws.data()["entries"] if e["version"] == "7.0.0")
+        self.assertEqual(added["targets"], ["tx-dev"])
+
+    def test_several_versions_in_one_run_and_the_pr_body(self):
+        reg = registry(
+            hl7_fhir_au_base={"7.0.0": {}},
+            hl7_fhir_au_core={"3.0.0": {"hl7.fhir.au.base": "7.0.0", "hl7.terminology.r4": "7.6.0",
+                                        "hl7.fhir.r4.core": "4.0.1", "hl7.fhir.uv.ipa": "1.1.0"},
+                              "3.1.0-ballot": {}},
+            hl7_terminology_r4={"7.6.0": {}},
+        )
+        result = self.ws.run(reg)
+        refs = [c.entry_ref(a.entry) for a in result.plan.additions]
+        self.assertEqual(refs, ["hl7.fhir.au.base#7.0.0", "hl7.fhir.au.core#3.0.0", "hl7.fhir.au.core#3.1.0-ballot",
+                                "hl7.terminology.r4#7.6.0"])
+        core = [e["version"] for e in self.ws.data()["entries"] if e["package"] == "hl7.fhir.au.core"]
+        self.assertEqual(core, ["2.0.0", "3.0.0-preview1", "3.0.0", "3.1.0-ballot"])
+        body = result.body
+        self.assertIn("**The person merging decides the targets and the unversioned default.**", body)
+        self.assertIn("### AU Core 3.0.0 (`hl7.fhir.au.core#3.0.0`)", body)
+        self.assertIn("- Targets: smile, tx-dev, inferno-dev, inferno (copied from 3.0.0-preview1)", body)
+        self.assertIn("`hl7.fhir.au.base#7.0.0`: **in the catalogue but not a smile entry", body)
+        self.assertIn("`hl7.terminology.r4#7.6.0`: a smile entry (added in this PR)", body)
+        self.assertIn("`hl7.fhir.r4.core#4.0.1`: provided by Smile", body)
+        self.assertIn("`hl7.fhir.uv.ipa#1.1.0`: **not in the catalogue", body)
+        # Two installed HL7 Terminology versions and no unversioned default:
+        # the static check says so, for the person merging to decide.
+        self.assertIn("hl7.terminology.r4: 2 versions are installed on aucore", body)
+        self.assertIn("Close and reopen the PR", body)
+        self.assertIn("<!-- ig-watch-versions: hl7.fhir.au.base#7.0.0 hl7.fhir.au.core#3.0.0 "
+                      "hl7.fhir.au.core#3.1.0-ballot hl7.terminology.r4#7.6.0 -->", body)
+        self.assertEqual(result.title, "Add AU Base 7.0.0, AU Core 3.0.0, AU Core 3.1.0-ballot and "
+                                       "HL7 Terminology 7.6.0 to the IG catalogue")
+
+    def test_a_declined_version_is_not_proposed_again(self):
+        body = w.pr_body(w.Plan(additions=[w.Addition(
+            {"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["tx-dev"]}, {"version": "2.0.0"})]),
+            c.load(CATALOGUE.replace("dependency_overrides: []", "")), registry(hl7_fhir_au_core={"3.0.0": {}}), [])
+        declined = w.declined_from_bodies([body, None, "unrelated"])
+        self.assertEqual(declined, {"hl7.fhir.au.core#3.0.0"})
+        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), declined=declined)
+        self.assertFalse(result.changed)
+        self.assertEqual(result.plan.declined, ["hl7.fhir.au.core#3.0.0"])
+
+    def test_a_dry_run_writes_nothing(self):
+        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), dry_run=True)
+        self.assertTrue(result.changed)
+        self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
+
+    def test_a_registry_outage_fails_without_writing(self):
+        reg = registry()
+        del reg.packages["hl7.fhir.au.ps"]
+        with self.assertRaises(w.WatchError):
+            self.ws.run(reg)
+        self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
+
+    def test_the_real_catalogue_takes_an_addition_to_every_package(self):
+        # Block and flow entries, comments and anchors as igs.yaml has them.
+        text = c.CATALOGUE.read_text(encoding="utf-8")
+        data = c.load(text)
+        packages: dict[str, dict[str, dict]] = {}
+        for e in data["entries"]:
+            packages.setdefault(e["package"], {})[e["version"]] = {}
+        for versions in packages.values():
+            versions["99.0.0"] = {}
+        p = w.plan(data, Registry(packages), log=lambda _: None)
+        new_text = w.edit_text(text, data, p)  # raises if the text edit and the data disagree
+        self.assertEqual(len(p.additions), len(packages))
+        self.assertEqual(len(c.load(new_text)["entries"]), len(data["entries"]) + len(packages))
+        self.assertEqual(new_text.count("\n#"), text.count("\n#"), "no comment lost")
+
+
+class FreezeTests(unittest.TestCase):
+    def test_a_run_inside_a_freeze_holds(self):
+        ws = Workspace(freeze=("2026-12-04T17:00:00+11:00", "2026-12-11T17:00:00+11:00"))
+        try:
+            result = ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), now=dt.datetime(2026, 12, 8, 1, 0,
+                                                                                    tzinfo=dt.timezone.utc))
+            self.assertIsNotNone(result.held)
+            self.assertFalse(result.changed)
+            self.assertTrue(result.logs[0].startswith("held: inside the 2026-12-test freeze"))
+            self.assertEqual(ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
+        finally:
+            ws.close()
+
+    def test_a_run_after_the_freeze_goes_ahead(self):
+        ws = Workspace(freeze=("2026-12-04T17:00:00+11:00", "2026-12-11T17:00:00+11:00"))
+        try:
+            # 06:01 UTC on 11 Dec is 17:01 AEDT, a minute after the freeze ends.
+            result = ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), now=dt.datetime(2026, 12, 11, 6, 1,
+                                                                                    tzinfo=dt.timezone.utc))
+            self.assertIsNone(result.held)
+            self.assertTrue(result.changed)
+        finally:
+            ws.close()
+
+    def test_the_repository_manifests_parse(self):
+        for event, start, end in w.freezes():
+            self.assertLess(start, end, event)
+
+
+if __name__ == "__main__":
+    unittest.main()
