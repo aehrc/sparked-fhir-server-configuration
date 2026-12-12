@@ -442,7 +442,8 @@ uses the driver; removing it is a separate cleanup after the event.
   failed sync: UI Sync with Prune ticked, never Replace or Force. The `argocd`
   CLI cannot start one today (open question 4); kubectl can:
   `kubectl --context sparkey -n argocd patch application smilecdr --type merge -p '{"operation":{"initiatedBy":{"username":"<you>"},"sync":{"syncOptions":["PruneLast=true"],"prune":true}}}'`.
-- **A new mapped file** (package spec or script) is an entry in
+- **A new mapped file**: a package spec is a smile entry in `igs.yaml` and a run
+  of `scripts/smile_seed.py`; a script is an entry in
   `scripts/render_smile_mapped_files.py` and a run of it.
 - **A new generator jar** still needs Terraform first (the `aws_s3_object`),
   then the values PR that points `copyFiles` at it.
