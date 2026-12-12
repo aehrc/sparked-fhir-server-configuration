@@ -188,7 +188,7 @@ class SourcePolicyTests(unittest.TestCase):
                     "https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz",
                     "https://HL7.org.au/fhir/ps/0.4.0-draft/package.tgz"):
             self.assertIsNone(q.source_problem(url), url)
-            request(source=url)
+            request(source=url, version="0.4.0-draft")
 
     def test_other_hosts_schemes_ports_and_credentials_are_refused(self):
         for url in ("https://build.fhir.org/ig/x/package.tgz", "https://staging.hl7.org.au/x.tgz",
@@ -285,11 +285,16 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(all(not u.startswith(c.REGISTRY) for u in packages.urls), "the registry is not asked")
 
     def test_a_source_package_must_be_the_one_requested(self):
-        url = "https://hl7.org.au/fhir/ps/1.1.0-draft/package.tgz"
+        url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
         packages = Packages(sources={url: tgz("hl7.fhir.au.ps", "1.1.0-draft")})
         reasons = refusal(build, request(package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
                                          source=url), packages=packages)
         self.assertTrue(any("not the hl7.fhir.au.ps#1.2.0-ballot requested" in r for r in reasons), reasons)
+
+    def test_a_source_on_hl7_org_au_must_name_the_version(self):
+        reasons = refusal(request, package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
+                          source="https://hl7.org.au/fhir/ps/package.tgz")
+        self.assertTrue(any("does not name version 1.2.0-ballot as a path segment" in r for r in reasons), reasons)
 
     def test_a_source_entry_cannot_target_inferno(self):
         url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"

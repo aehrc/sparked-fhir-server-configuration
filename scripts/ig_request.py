@@ -192,7 +192,7 @@ def parse_request(raw: dict) -> Request:
         errors.append("The unversioned default on aucore applies only to a version with the smile target")
 
     if source:
-        why = source_problem(source)
+        why = source_problem(source) or (version and c.version_path_problem(source, version))
         if why:
             errors.append(f"Package source URL {clip(source)} {why}")
         elif (len(source) > defs["https_url"]["maxLength"] or not SOURCE_URL.fullmatch(source)

@@ -64,6 +64,10 @@ SOURCE_HOSTS = ("packages.fhir.org", "packages2.fhir.org", "hl7.org.au")
 # copy). Only Smile reads smile.package_url, so the list is wider than the
 # feeder's; a branch build is never named there, because it is vendored.
 SMILE_PACKAGE_HOSTS = SOURCE_HOSTS + ("hl7.org",)
+# Hosts that publish every version of an IG at its own path and also serve the
+# current build at an unversioned one, which changes: a URL there must name the
+# entry's version as a whole path segment.
+VERSIONED_PATH_HOSTS = ("hl7.org", "hl7.org.au")
 # Hosts refused by name, with what to use instead.
 REFUSED_HOSTS = {
     "staging.hl7.org.au": "serves plain http only, so a package there cannot be read over https; give the https "
@@ -215,6 +219,18 @@ def source_problem(url: str, hosts: tuple[str, ...] = SOURCE_HOSTS, branch_build
         also = f", or a {BRANCH_BUILD_HOST} branch build of {', '.join(BRANCH_BUILD_ORGS)}" if branch_builds else ""
         return f"host {shown(host, 100)} is not one a catalogue package may come from ({', '.join(hosts)}{also})"
     return None
+
+
+def version_path_problem(url: str, version: str) -> str | None:
+    """Why a URL on a VERSIONED_PATH_HOSTS host does not pin the version, or
+    None: its path must hold version as a whole segment."""
+    host = url_host(url)
+    if host not in VERSIONED_PATH_HOSTS:
+        return None
+    if version in urllib.parse.urlsplit(url).path.split("/"):
+        return None
+    return (f"does not name version {shown(version, 60)} as a path segment; {host} also serves the current "
+            "build at an unversioned path, which changes")
 
 
 def package_url_problem(url: str) -> str | None:
@@ -380,7 +396,7 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
                 "or inferno: the validator resolves IGs from the registry (runbook constraint 1)"
             )
         if not is_registry(e):
-            why = source_problem(e["source"])
+            why = source_problem(e["source"]) or version_path_problem(e["source"], e["version"])
             if why:
                 out.append(f"{r}: source {e['source']} {why}")
         if is_branch_build(e):
@@ -481,7 +497,7 @@ def package_url_problems(entry: dict) -> list[str]:
     if "vendored_file" in entry:
         return [f"{r}: smile.package_url is set on a vendored entry; the seed installs the committed package "
                 f"from customerlib ({seed_package_url({**entry, 'smile': {}})}), so drop it"]
-    why = package_url_problem(url)
+    why = package_url_problem(url) or version_path_problem(url, entry["version"])
     if why:
         return [f"{r}: smile.package_url {url} {why}"]
     if not is_registry(entry) and url != entry["source"]:

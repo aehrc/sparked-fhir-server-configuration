@@ -292,7 +292,7 @@ class WatchTests(unittest.TestCase):
                       result.body)
 
     def test_a_planned_flow_entry_is_promoted_in_place(self):
-        line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://hl7.org.au/fhir/b.tgz, "
+        line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://hl7.org.au/fhir/7.0.0/b.tgz, "
                 f"sha256: {PIN}, targets: [tx-dev], planned: {{expected: 2026-12-20, source: https://example.org/b, "
                 "confirmed: 2026-12-01}}\n")
         base = f"  - {{package: hl7.fhir.au.base, version: 6.0.0, sha256: {PIN}, targets: [tx-dev]}}\n"
@@ -322,7 +322,7 @@ class WatchTests(unittest.TestCase):
     def test_a_flow_entry_package_keeps_its_smile_install_mode_but_not_its_url(self):
         text = CATALOGUE.replace(
             "    smile:\n      install_mode: STORE_ONLY\n",
-            "    smile:\n      install_mode: STORE_ONLY\n      package_url: https://hl7.org/fhir/uv/xver/package.tgz\n"
+            "    smile:\n      install_mode: STORE_ONLY\n      package_url: https://hl7.org/fhir/uv/xver/0.1.0/package.tgz\n"
             f"      package_sha256: {PIN}\n")
         self.ws.close()
         self.ws = Workspace(text)

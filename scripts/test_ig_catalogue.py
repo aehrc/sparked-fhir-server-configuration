@@ -283,10 +283,10 @@ class CatalogueTests(unittest.TestCase):
 
     def test_seed_url_must_match_a_non_registry_source(self):
         data = small()
-        data["entries"][0]["source"] = "https://hl7.org.au/fhir/a/p.tgz"
-        data["entries"][0]["smile"] = {"package_url": "https://hl7.org/fhir/a/p.tgz", "package_sha256": PIN}
+        data["entries"][0]["source"] = "https://hl7.org.au/fhir/a/7.5.0/p.tgz"
+        data["entries"][0]["smile"] = {"package_url": "https://hl7.org/fhir/a/7.5.0/p.tgz", "package_sha256": PIN}
         self.assertTrue(any("differs from source" in p for p in problems(data)))
-        data["entries"][0]["smile"] = {"package_url": "https://hl7.org.au/fhir/a/p.tgz",
+        data["entries"][0]["smile"] = {"package_url": "https://hl7.org.au/fhir/a/7.5.0/p.tgz",
                                        "package_sha256": data["entries"][0]["sha256"]}
         self.assertEqual(problems(data), [])
 
@@ -672,7 +672,7 @@ class PackageUrlTests(unittest.TestCase):
         return data
 
     def test_an_hl7_org_copy_with_its_own_pin_passes(self):
-        self.assertEqual(problems(self.with_url("https://hl7.org/fhir/uv/ips/2.0.1/package.tgz")), [])
+        self.assertEqual(problems(self.with_url("https://hl7.org/fhir/uv/x/7.5.0/package.tgz")), [])
 
     def test_the_source_policy_applies_to_it(self):
         for url, why in (
@@ -693,9 +693,19 @@ class PackageUrlTests(unittest.TestCase):
         data["entries"][0]["smile"] = {"package_sha256": PIN}
         self.assertTrue(any("'package_url' is a dependency of 'package_sha256'" in p for p in problems(data)))
 
+    def test_an_unversioned_path_on_a_versioned_path_host_is_refused(self):
+        for url in ("https://hl7.org/fhir/uv/x/package.tgz", "https://hl7.org/fhir/uv/x/7.5.0-x/package.tgz",
+                    "https://hl7.org/fhir/uv/x/package.tgz?v=7.5.0"):
+            found = problems(self.with_url(url))
+            self.assertTrue(any("does not name version 7.5.0 as a path segment" in p for p in found), (url, found))
+        data = small()
+        data["entries"][0]["source"] = "https://hl7.org.au/fhir/a/p.tgz"
+        self.assertTrue(any("source https://hl7.org.au/fhir/a/p.tgz does not name version 7.5.0" in p
+                            for p in problems(data)))
+
     def test_the_source_as_package_url_takes_the_source_pin(self):
         data = small()
-        url = "https://hl7.org.au/fhir/a/p.tgz"
+        url = "https://hl7.org.au/fhir/a/7.5.0/p.tgz"
         data["entries"][0].update(source=url, smile={"package_url": url, "package_sha256": "1" * 64})
         found = problems(data)
         self.assertTrue(any("smile.package_sha256 must be the entry's sha256" in p for p in found), found)
