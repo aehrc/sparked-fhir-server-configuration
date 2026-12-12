@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Keep each package's unversioned default the newest copy on aucore.
+
+HAPI FHIR resolves a canonical URL without a version to the most recently
+updated resource with that URL (JpaPersistedResourceValidationSupport, HAPI
+8.10.0). Installing an older version of a package after a newer one therefore
+makes the older content the answer to every unversioned request, and nothing
+undoes it: a restart re-runs the startup installs, but an unchanged resource is
+not written again, so it keeps its old lastUpdated.
+
+igs.yaml names the version that should answer (`unversioned_default: true` on a
+smile entry). For each such entry this script lists the package's canonical
+resources of the types the server stores (from its CapabilityStatement; on
+aucore that is StructureDefinition, Questionnaire and StructureMap, since its
+whitelist leaves out ValueSet, CodeSystem and ConceptMap, which then resolve
+from the package cache's highest version) and checks that the default version
+is the most recently updated copy of each URL. With --apply it re-saves each one that is not, without
+changing its content:
+
+  1. PUT the resource with a marker tag added. A tag change is a change, so
+     HAPI writes a new version (an identical PUT is suppressed as a no-op).
+  2. PUT the resource as it was, with `X-Meta-Snapshot-Mode: TAG`, which makes
+     HAPI drop the marker tag. That is another new version, now the newest.
+
+The checked resource set comes from the package on packages.fhir.org (or the
+https URL Smile installs it from), so a new release that sets
+unversioned_default is covered without changing this script.
+
+  python scripts/restore_unversioned_defaults.py                    # check only
+  python scripts/restore_unversioned_defaults.py --apply            # check and re-save
+  python scripts/restore_unversioned_defaults.py --apply --wait-for-seed 3600 --rounds 4
+
+--apply needs SMILECDR_AUTH_BASIC (base64 of user:password, a curator on
+DEFAULT; the read-only consent service refuses everyone else). Reads are
+anonymous. Exit status: 0 when every default is the newest copy at the end,
+1 when one is not (or a default version is missing), 2 on a usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import os
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Callable
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ig_catalogue as cat  # noqa: E402
+
+DEFAULT_FHIR_BASE = "https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
+# Canonical types the validator resolves from the repository by URL, checked
+# when the server stores them. SearchParameter is left out on purpose:
+# re-saving one schedules a reindex, and search parameters are not resolved
+# through this path.
+TYPES = ("StructureDefinition", "ValueSet", "CodeSystem", "ConceptMap", "Questionnaire", "StructureMap")
+TAG_SYSTEM = "https://sparked-fhir.com/fhir/CodeSystem/resave"
+TAG_CODE = "unversioned-default"
+USER_AGENT = "sparked-restore-unversioned-defaults"
+WORKERS = 6
+ATTEMPTS = 5  # per request; a dropped connection or a 5xx is retried
+
+
+@dataclass(frozen=True)
+class Canonical:
+    type: str
+    url: str
+    version: str
+    package: str  # package#version it comes from
+
+    def label(self) -> str:
+        return f"{self.type} {self.url}|{self.version}"
+
+
+class Http:
+    """The FHIR server, behind three calls a test can replace."""
+
+    def __init__(self, base: str, auth: str | None):
+        self.base = base.rstrip("/")
+        self.auth = auth
+
+    def _request(self, method: str, path: str, body: dict | None = None, headers: dict | None = None) -> dict:
+        h = {"Accept": "application/fhir+json", "User-Agent": USER_AGENT}
+        if body is not None:
+            h["Content-Type"] = "application/fhir+json"
+        if self.auth and method != "GET":
+            h["Authorization"] = f"Basic {self.auth}"
+        h.update(headers or {})
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        for attempt in range(ATTEMPTS):
+            try:
+                with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https base)
+                    raw = resp.read()
+                return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as e:
+                if e.code < 500 or attempt == ATTEMPTS - 1:
+                    detail = e.read()[:500].decode(errors="replace")
+                    raise RuntimeError(f"{method} {path}: HTTP {e.code} {detail}") from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                if attempt == ATTEMPTS - 1:
+                    raise RuntimeError(f"{method} {path}: {e}") from None
+            time.sleep(3 * (attempt + 1))
+        raise AssertionError("unreachable")
+
+    def resource_types(self) -> set[str]:
+        cs = self._request("GET", "/metadata")
+        return {r.get("type") for rest in cs.get("rest", []) for r in rest.get("resource", [])}
+
+    def search(self, rtype: str, params: dict) -> dict:
+        # HAPI reuses the results of an identical search for a minute unless
+        # told not to, which would hide a re-save from the check that follows.
+        return self._request("GET", f"/{rtype}?{urllib.parse.urlencode(params)}", headers={"Cache-Control": "no-cache"})
+
+    def read(self, rtype: str, rid: str) -> dict:
+        return self._request("GET", f"/{rtype}/{urllib.parse.quote(rid, safe='')}")
+
+    def put(self, rtype: str, rid: str, body: dict, headers: dict | None = None) -> dict:
+        return self._request("PUT", f"/{rtype}/{urllib.parse.quote(rid, safe='')}", body, headers)
+
+
+# ---------------------------------------------------------------- catalogue side
+
+
+def default_entries(data: dict) -> list[dict]:
+    return [e for e in cat.smile_entries(data) if e.get("unversioned_default")]
+
+
+def installed_entries(data: dict) -> list[dict]:
+    """Smile entries whose resources are written to the repository."""
+    return [e for e in cat.smile_entries(data)
+            if e.get("smile", {}).get("install_mode", "STORE_AND_INSTALL") == "STORE_AND_INSTALL"]
+
+
+def canonicals(tgz: bytes, package: str) -> list[Canonical]:
+    """The top-level canonical resources of a package of the types in TYPES."""
+    out = []
+    with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tar:
+        for m in tar.getmembers():
+            name = m.name
+            if not (m.isfile() and name.startswith("package/") and name.count("/") == 1 and name.endswith(".json")):
+                continue
+            if name == "package/package.json" or name.startswith("package/.index"):
+                continue
+            f = tar.extractfile(m)
+            try:
+                r = json.load(f) if f else None
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("resourceType") in TYPES and r.get("url") and r.get("version"):
+                out.append(Canonical(r["resourceType"], r["url"], r["version"], package))
+    return sorted(out, key=lambda c: (c.type, c.url))
+
+
+def package_canonicals(entry: dict, fetch: Callable[[str], bytes]) -> list[Canonical]:
+    return canonicals(fetch(cat.package_url(entry)), cat.entry_ref(entry))
+
+
+# ---------------------------------------------------------------- server side
+
+
+def copies(http: Http, c: Canonical) -> list[dict]:
+    """Every copy of c.url on the server, most recently updated first."""
+    bundle = http.search(c.type, {"url": c.url, "_sort": "-_lastUpdated", "_elements": "version", "_count": 50})
+    out = []
+    for e in bundle.get("entry", []) or []:
+        r = e.get("resource") or {}
+        out.append({"id": r.get("id"), "version": r.get("version"), "lastUpdated": r.get("meta", {}).get("lastUpdated")})
+    return out
+
+
+@dataclass
+class Finding:
+    canonical: Canonical
+    state: str  # ok | stale | missing | absent
+    newest: str | None = None
+    target_id: str | None = None
+
+
+def check_one(http: Http, c: Canonical) -> Finding:
+    found = copies(http, c)
+    if not found:
+        # The installer skips some resources (for example a CodeSystem HAPI
+        # already carries); with no copy at all there is nothing to shadow.
+        return Finding(c, "absent")
+    if found[0]["version"] == c.version:
+        return Finding(c, "ok", newest=c.version)
+    match = [f for f in found if f["version"] == c.version]
+    if not match:
+        return Finding(c, "missing", newest=found[0]["version"])
+    return Finding(c, "stale", newest=found[0]["version"], target_id=match[0]["id"])
+
+
+def check(http: Http, items: list[Canonical]) -> list[Finding]:
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return list(pool.map(lambda c: check_one(http, c), items))
+
+
+def resave(http: Http, rtype: str, rid: str) -> None:
+    current = http.read(rtype, rid)
+    original = json.loads(json.dumps(current))
+    for body in (current, original):
+        meta = body.get("meta", {})
+        meta.pop("versionId", None)
+        meta.pop("lastUpdated", None)
+    tags = [t for t in original.get("meta", {}).get("tag", []) if t.get("system") != TAG_SYSTEM]
+    if "meta" in original:
+        if tags:
+            original["meta"]["tag"] = tags
+        else:
+            original["meta"].pop("tag", None)
+    current.setdefault("meta", {}).setdefault("tag", [])
+    current["meta"]["tag"] = tags + [{"system": TAG_SYSTEM, "code": TAG_CODE}]
+    http.put(rtype, rid, current)
+    http.put(rtype, rid, original, {"X-Meta-Snapshot-Mode": "TAG"})
+
+
+# ---------------------------------------------------------------- the run
+
+
+def probes(data: dict, fetch: Callable[[str], bytes], stored: set[str]) -> list[Canonical]:
+    """One canonical per installed smile entry, of a type the server stores:
+    when each is on the server, the startup install has reached every package
+    (an install is additive). An entry with none of those types is skipped."""
+    out = []
+    for e in installed_entries(data):
+        items = [c for c in package_canonicals(e, fetch) if c.type in stored]
+        sds = [c for c in items if c.type == "StructureDefinition"]
+        if sds or items:
+            out.append((sds or items)[0])
+    return out
+
+
+def wait_for_seed(http: Http, items: list[Canonical], timeout: int, log) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        waiting = []
+        for c in items:
+            versions = {f["version"] for f in copies(http, c)}
+            if c.version not in versions:
+                waiting.append(c.package)
+        if not waiting:
+            log(f"seed: every installed package is on the server ({len(items)} probes)")
+            return True
+        if time.monotonic() >= deadline:
+            log(f"seed: still waiting for {', '.join(waiting)} after {timeout} s")
+            return False
+        log(f"seed: waiting for {', '.join(waiting)}")
+        time.sleep(60)
+
+
+def report(findings: list[Finding], log) -> tuple[list[Finding], list[Finding]]:
+    stale = [f for f in findings if f.state == "stale"]
+    missing = [f for f in findings if f.state == "missing"]
+    counts = {s: sum(1 for f in findings if f.state == s) for s in ("ok", "stale", "missing", "absent")}
+    log(f"check: {counts['ok']} ok, {counts['stale']} shadowed by another version, "
+        f"{counts['missing']} default version missing, {counts['absent']} not installed")
+    for f in stale:
+        log(f"  shadowed: {f.canonical.label()} (newest copy is {f.newest})")
+    for f in missing:
+        log(f"  missing:  {f.canonical.label()} (only other versions, newest {f.newest})")
+    return stale, missing
+
+
+def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, rounds: int, settle: int,
+        wait: int, log=print, sleep=time.sleep) -> int:
+    entries = default_entries(data)
+    log("unversioned defaults: " + ", ".join(cat.entry_ref(e) for e in entries))
+    stored = http.resource_types()
+    every = [c for e in entries for c in package_canonicals(e, fetch)]
+    items = [c for c in every if c.type in stored]
+    skipped = sorted({c.type for c in every} - stored)
+    log(f"{len(items)} canonical resources to check"
+        + (f"; the server does not store {', '.join(skipped)}, so those are not checked" if skipped else ""))
+    if wait:
+        if not wait_for_seed(http, probes(data, fetch, stored), wait, log):
+            return 1
+        # The probe resource of a package lands early in its install.
+        sleep(settle)
+    for n in range(1, rounds + 1):
+        stale, missing = report(check(http, items), log)
+        if not stale:
+            return 1 if missing else 0
+        if not apply:
+            log("check only: run with --apply to re-save the shadowed defaults")
+            return 1
+        log(f"round {n}: re-saving {len(stale)} resources")
+        with ThreadPoolExecutor(WORKERS) as pool:
+            list(pool.map(lambda f: resave(http, f.canonical.type, f.target_id), stale))
+        if n < rounds:
+            # A startup install may still be writing older copies; look again.
+            sleep(settle)
+    stale, missing = report(check(http, items), log)
+    return 1 if stale or missing else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--fhir-base", default=DEFAULT_FHIR_BASE)
+    parser.add_argument("--apply", action="store_true", help="re-save shadowed defaults (needs SMILECDR_AUTH_BASIC)")
+    parser.add_argument("--rounds", type=int, default=1, help="check and re-save up to this many times")
+    parser.add_argument("--settle", type=int, default=120, help="seconds between rounds")
+    parser.add_argument("--wait-for-seed", type=int, default=0, metavar="SECONDS",
+                        help="first wait until every installed smile entry is on the server")
+    args = parser.parse_args(argv)
+    if not args.fhir_base.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        parser.error("--fhir-base must be https (or a local test server)")
+    auth = os.environ.get("SMILECDR_AUTH_BASIC") or None
+    if args.apply and not auth:
+        parser.error("--apply needs SMILECDR_AUTH_BASIC")
+    if auth:
+        try:
+            base64.b64decode(auth, validate=True)
+        except ValueError:
+            parser.error("SMILECDR_AUTH_BASIC is not base64")
+    try:
+        data = cat.load_file()
+    except cat.CatalogueError as e:
+        print(f"igs.yaml: {e}", file=sys.stderr)
+        return 2
+    cache: dict[str, bytes] = {}
+
+    def fetch(url: str) -> bytes:
+        if url not in cache:
+            cache[url] = cat.http_get(url)
+        return cache[url]
+
+    return run(data, Http(args.fhir_base, auth), fetch, args.apply, max(1, args.rounds), args.settle,
+               args.wait_for_seed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

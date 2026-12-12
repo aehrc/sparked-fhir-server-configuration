@@ -1,0 +1,73 @@
+name: Restore unversioned defaults on aucore
+
+# HAPI answers a canonical URL without a version with the most recently
+# updated copy. When a roll installs an older version of a package (AU Core
+# 2.0.0 after 3.0.0-preview1), the older one takes over every unversioned
+# request, and a restart does not undo it. This workflow re-saves the
+# unversioned_default versions igs.yaml names, so they are the newest copies
+# again (ADR 0006, scripts/restore_unversioned_defaults.py).
+#
+# - push to main that changes the seed or the catalogue: wait until aucore
+#   has installed every STORE_AND_INSTALL smile entry (Argo CD rolls the
+#   change), then check and re-save, a few rounds while the install settles.
+# - daily: check and re-save, in case anything else installed a package.
+# - by hand: check only unless `apply` is ticked.
+#
+# A failed run means a default is still shadowed (or missing): unversioned
+# requests on aucore answer with an older version until it is fixed.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'igs.yaml'
+      - 'module-config/simplified-multinode.yaml'
+      - 'module-config/packages/**'
+      - 'scripts/restore_unversioned_defaults.py'
+      - '.github/workflows/restore-unversioned-defaults.yml'
+  schedule:
+    - cron: '47 21 * * *'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Re-save shadowed defaults (unticked: report only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-unversioned-defaults
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Check and restore unversioned defaults
+    if: github.repository_owner == 'aehrc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: python:3.15-slim
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r events/requirements.txt
+
+      - name: Restore
+        env:
+          EVENT: ${{ github.event_name }}
+          APPLY: ${{ inputs.apply }}
+          # A curator on aucore DEFAULT; the read-only consent service refuses
+          # writes from anyone else. Only used for the re-save PUTs.
+          SMILECDR_AUTH_BASIC: ${{ secrets.CSIRO_FHIR_AUTH_64 }}
+        run: |
+          case "$EVENT" in
+            push) set -- --apply --wait-for-seed 5400 --rounds 4 --settle 180 ;;
+            schedule) set -- --apply --rounds 2 --settle 180 ;;
+            *) if [ "$APPLY" = "true" ]; then set -- --apply --rounds 2 --settle 180; else set --; fi ;;
+          esac
+          python scripts/restore_unversioned_defaults.py "$@"

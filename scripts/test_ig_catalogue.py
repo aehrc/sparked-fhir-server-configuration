@@ -122,6 +122,26 @@ class CatalogueTests(unittest.TestCase):
         self.assertTrue(any("second unversioned_default" in p for p in found), found)
         self.assertTrue(any("second planned release" in p for p in found), found)
 
+    def test_two_installed_versions_need_an_unversioned_default(self):
+        data = small()
+        del data["entries"][1]["unversioned_default"]
+        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        found = problems(data)
+        self.assertTrue(any("none is the unversioned_default" in p for p in found), found)
+
+    def test_a_stored_only_second_version_needs_no_default(self):
+        data = small()
+        del data["entries"][1]["unversioned_default"]
+        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"],
+                                "smile": {"install_mode": "STORE_ONLY"}})
+        self.assertEqual(problems(data), [])
+
+    def test_the_default_is_kept_newer_than_every_other_installed_version(self):
+        data = small()
+        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        default, others = c.unversioned_defaults(data)["hl7.fhir.au.core"]
+        self.assertEqual((default["version"], [o["version"] for o in others]), ("3.0.0-preview1", ["2.0.0"]))
+
     def test_planned_event_needs_a_manifest(self):
         data = small()
         data["entries"][1]["planned"]["event"] = "2099-01-nowhere"
@@ -331,6 +351,19 @@ class TrackingIssueTests(unittest.TestCase):
         self.assertIn("~~Inferno test kit and platform~~ n/a", body)
         self.assertIn("~~Test data~~ n/a", body)
         self.assertNotIn("about:", body, "the template front matter is stripped")
+
+    def test_an_installed_version_that_is_not_the_default_says_so(self):
+        new = small()
+        new["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        body = c.tracking_issues(small(), new, "abc", "o/r")[0]["body"]
+        self.assertIn("**Not the unversioned default.** `hl7.fhir.au.core#3.0.0-preview1` is.", body)
+        self.assertIn("re-saves 3.0.0-preview1", body)
+
+    def test_a_version_off_smile_does_not_mention_the_default(self):
+        new = small()
+        new["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["tx-dev"]})
+        body = c.tracking_issues(small(), new, "abc", "o/r")[0]["body"]
+        self.assertNotIn("unversioned default", body)
 
     def test_a_bulk_addition_is_refused(self):
         new = small()

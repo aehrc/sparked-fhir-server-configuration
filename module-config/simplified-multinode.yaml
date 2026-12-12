@@ -91,24 +91,28 @@ cdrNodes:
           seed.base_validation_resources: true
           package_registry.resource_status_validation_filter.enabled: false
           package_registry.load_specs_asynchronously: false
-          # Dependencies first: on a fresh node a package has to be present
-          # before the IGs that declare it install. An older declaration of
-          # hl7.terminology.r4 or smart-app-launch is served by the newer one
-          # here (#171). igs.yaml is the catalogue; CI checks this list against it.
-          # Never add an older version of a package, or one whose canonical URLs
-          # overlap a package already installed, as STORE_AND_INSTALL on a live
-          # node: HAPI resolves an unversioned canonical to the most recently
-          # updated resource, a restart does not touch existing resources, so
-          # the older content becomes the unversioned default. STORE_ONLY does
-          # not help an older version either: the package cache serves only the
-          # current (highest) version of each package. xver-r5.r4 is STORE_ONLY
-          # for this reason: 205 of its CodeSystems are older copies of HL7
-          # Terminology ones, and the repository copies win.
+          # Dependencies first, and older versions of a package before newer
+          # ones: on a fresh node a package has to be present before the IGs that
+          # declare it install, and HAPI resolves an unversioned canonical to the
+          # most recently updated resource, so the newest install wins. An older
+          # declaration of hl7.terminology.r4 or smart-app-launch is served by
+          # the newer one here (#171). igs.yaml is the catalogue; CI checks this
+          # list against it.
+          # On a live node a newly added older version (AU Base 6.0.0 and AU Core
+          # 2.0.0, for AU PS 1.0.0) installs after the newer ones and becomes
+          # the unversioned default: a restart does not touch existing resources.
+          # The restore-unversioned-defaults workflow re-saves the igs.yaml
+          # unversioned_default versions after every roll (ADR 0006).
+          # xver-r5.r4 is STORE_ONLY: 205 of its CodeSystems are older copies of
+          # HL7 Terminology ones, and with no unversioned default to restore for
+          # another package's URLs, the repository copies must keep winning. The
+          # package cache serves its R5 definitions (the only stored version is
+          # current).
           # hl7.fhir.uv.extensions.r4 is deliberately not pinned: 5.4.1 carries
           # SearchParameter artifact-topic in a status Smile refuses for a built-in
           # parameter (HAPI-2875), which aborts startup. DEFAULT serves the 5.4.1
           # extension definitions the #148 roll installed (ADR 0004, amended).
-          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.5.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-ipa-1.1.0.json classpath:/config_seeding/package-xver-r5-r4-0.1.0.json classpath:/config_seeding/package-au-base-6.1.1-draft.json classpath:/config_seeding/package-aucore-2.1.0-draft.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-au-base-7.0.0-preview1.json classpath:/config_seeding/package-aucore-3.0.0-preview1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json classpath:/config_seeding/package-au-patient-summary-1.1.0-draft.json"
+          package_registry.startup_installation_specs: "classpath:/config_seeding/package-hl7-terminology-7.5.0.json classpath:/config_seeding/package-smart-app-launch-2.2.0.json classpath:/config_seeding/package-ipa-1.1.0.json classpath:/config_seeding/package-xver-r5-r4-0.1.0.json classpath:/config_seeding/package-au-base-6.0.0.json classpath:/config_seeding/package-aucore-2.0.0.json classpath:/config_seeding/package-au-base-6.1.1-draft.json classpath:/config_seeding/package-aucore-2.1.0-draft.json classpath:/config_seeding/package-au-base-7.0.0-ballot1.json classpath:/config_seeding/package-au-patient-summary-1.0.0.json classpath:/config_seeding/package-aucore-3.0.0-ballot1.json classpath:/config_seeding/package-au-base-7.0.0-preview1.json classpath:/config_seeding/package-aucore-3.0.0-preview1.json classpath:/config_seeding/package-international-patient-summary-2.0.1.json classpath:/config_seeding/package-au-patient-summary-1.1.0-draft.json"
           # Pulled from the live aucore node (2026-07-20) to eliminate seed drift.
           # Adds CarePlan/Goal/CareTeam (patient Care Plan viewer support) and the
           # DiagnosticReport/DocumentReference/MedicationDispense/Endpoint/Bundle

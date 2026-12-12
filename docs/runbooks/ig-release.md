@@ -263,9 +263,13 @@ output) into the issue.
   `hl7.fhir.uv.extensions.r4` later than 5.4.1, after the content diff in
   [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md) and its amendment). A shared
   package declared at an older version is served by the newer one aucore carries (#171).
-  A missing dependency is seeded only if it is not older than a version aucore holds
-  and its canonical URLs do not overlap an installed package; otherwise seeding moves
-  the unversioned default (see the seed comment in `module-config/simplified-multinode.yaml`). Merging the PR opens one
+  An IG package missing at its declared version is seeded, older versions before newer in
+  the seed list. On the live node an added older version becomes the unversioned default
+  (HAPI answers an unversioned canonical with the most recently updated copy), so after the
+  roll check that the **Restore unversioned defaults on aucore** run for the merge passed: it
+  re-saves the `unversioned_default` version ([ADR 0006](../adr/0006-unversioned-defaults-on-aucore.md)).
+  A package whose canonical URLs overlap another package's (xver-r5.r4 and HL7 Terminology)
+  is `STORE_ONLY`. Merging the PR opens one
   [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)
   issue per added version, with the targets filled in from the entry. Until the Smile seed
   generator lands, the Smile change itself still goes through step 2.1; open the tracking

@@ -108,6 +108,23 @@ def is_registry(entry: dict) -> bool:
     return entry.get("source", "registry") == "registry"
 
 
+def installs(entry: dict) -> bool:
+    """A smile entry whose resources Smile writes to the repository."""
+    return entry.get("smile", {}).get("install_mode", "STORE_AND_INSTALL") == "STORE_AND_INSTALL"
+
+
+def unversioned_defaults(data: dict) -> dict[str, tuple[dict, list[dict]]]:
+    """Per package with an unversioned_default smile entry: that entry, and the
+    other installed smile entries it has to stay newer than on aucore."""
+    out = {}
+    for e in smile_entries(data):
+        if e.get("unversioned_default"):
+            others = [o for o in smile_entries(data)
+                      if o["package"] == e["package"] and o is not e and installs(o)]
+            out[e["package"]] = (e, others)
+    return out
+
+
 def smile_entries(data: dict) -> list[dict]:
     return [e for e in data.get("entries", []) if "smile" in e["targets"] and "retired" not in e]
 
@@ -168,6 +185,21 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
             event = e["planned"].get("event")
             if event and not (events_dir / f"{event}.yaml").exists():
                 out.append(f"{r}: planned.event {event} has no manifest events/{event}.yaml")
+
+    installed: dict[str, list[str]] = {}
+    for e in smile_entries(data):
+        if installs(e):
+            installed.setdefault(e["package"], []).append(e["version"])
+    defaults_on_smile = {e["package"]: e for e in smile_entries(data) if e.get("unversioned_default")}
+    for package, versions in installed.items():
+        if len(versions) > 1:
+            d = defaults_on_smile.get(package)
+            if d is None or not installs(d):
+                out.append(
+                    f"{package}: {len(versions)} versions are installed on aucore ({', '.join(versions)}) but none "
+                    "is the unversioned_default; HAPI answers an unversioned canonical with whichever was "
+                    "installed last, so name the version that should answer (ADR 0006)"
+                )
 
     smile = {entry_ref(e) for e in smile_entries(data)}
     provided = {ref(p["package"], p["version"]) for p in data.get("provided_by_smile", [])}
@@ -424,6 +456,16 @@ def tracking_issue(entry: dict, data: dict, commit: str, repo: str, template: st
         f"[igs.yaml](https://github.com/{repo}/blob/{commit}/igs.yaml) with targets {', '.join(entry['targets'])}. "
         "The targets that apply below follow the catalogue entry.\n"
     )
+    default = unversioned_defaults(data).get(entry["package"])
+    if "smile" in targets and installs(entry) and default and default[0] is not entry:
+        lead += (
+            f"\n**Not the unversioned default.** `{entry_ref(default[0])}` is. Installing this version on aucore "
+            "makes it the newest copy of every canonical URL it shares, so the "
+            "[restore-unversioned-defaults](https://github.com/"
+            f"{repo}/actions/workflows/restore-unversioned-defaults.yml) run after the roll re-saves "
+            f"{default[0]['version']}; check that run passed. Move `unversioned_default` in igs.yaml if this "
+            "version should answer unversioned requests instead (ADR 0006).\n"
+        )
     return {
         "title": f"[IG Tracking]: {title_name} {entry['version']}",
         "labels": ["ig-release-tracking"],
@@ -488,6 +530,10 @@ def main(argv: list[str] | None = None) -> int:
                     current.splitlines(keepends=True), text.splitlines(keepends=True), "igs.json", "rendered"))
                 return 1
             print(f"igs.yaml: {len(data['entries'])} entries, no problems; igs.json in step")
+            for package, (d, others) in sorted(unversioned_defaults(data).items()):
+                if others:
+                    print(f"unversioned default kept newest on aucore after each roll: {entry_ref(d)} "
+                          f"(over {', '.join(o['version'] for o in others)})")
             return 0
         if current != text:
             RENDERED.write_text(text, encoding="utf-8")

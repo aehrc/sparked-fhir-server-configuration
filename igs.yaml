@@ -28,6 +28,12 @@
 #     validator resolves IGs from packages.fhir.org (runbook constraint 1,
 #     hl7au/au-fhir-inferno#130)
 #   - at most one unversioned_default and one planned release per package
+#   - a package with more than one STORE_AND_INSTALL smile entry names its
+#     unversioned_default among them: HAPI answers an unversioned canonical
+#     with the most recently updated copy, so an older version installed later
+#     takes over, and the apply (scripts/restore_unversioned_defaults.py, run by
+#     .github/workflows/restore-unversioned-defaults.yml after every roll)
+#     re-saves the unversioned_default version to put it back (ADR 0006)
 #   - every dependency a smile entry's package.json declares is a smile entry
 #     here, provided by Smile itself (provided_by_smile), or covered by a
 #     dependency_overrides entry that names the dependent in `for`; and every
@@ -38,7 +44,8 @@
 #     (module-config/) is a smile entry with the same install settings
 #
 # Merging a change that adds an entry opens its IG Release Tracking issue
-# (template 07) automatically (.github/workflows/ig-tracking-issues.yml).
+# (template 07) automatically (.github/workflows/ig-tracking-issues.yml); an
+# added smile entry older than its package's unversioned_default says so there.
 #
 # State recorded 12 Dec 2026 from: module-config/simplified-multinode.yaml
 # (aucore startup_installation_specs) and module-config/packages/; tx.dev
@@ -82,7 +89,9 @@ entries:
   - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
+  # Seeded on aucore as AU Core 2.0.0's base, for AU PS 1.0.0 (#171). Older
+  # than the unversioned default: the apply re-saves 7.0.0-preview1 (ADR 0006).
+  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.1.1-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.base, version: 7.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.base
@@ -105,7 +114,9 @@ entries:
   - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev, inferno-dev, inferno]}
+  # Seeded on aucore because AU PS 1.0.0 declares it (#171). Older than the
+  # unversioned default: the apply re-saves 3.0.0-preview1 (ADR 0006).
+  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
   - {package: hl7.fhir.au.core, version: 2.1.0-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.core, version: 3.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.core
@@ -211,12 +222,15 @@ entries:
 # Kyle Pettigrew, 12 Dec 2026 (#171): aucore hosts the latest Sparked IGs, so
 # a shared package (extensions pack, HL7 Terminology, SMART App Launch)
 # declared at an older version is served by the newest one aucore carries; an
-# IG package missing at its declared version is seeded.
+# IG package missing at its declared version is seeded, and the unversioned
+# default is restored after it installs (ADR 0006).
 dependency_overrides:
   - package: hl7.fhir.uv.extensions.r4
     version: 5.2.0
     served_by: hl7.fhir.uv.extensions.r4#5.4.1
     for:
+      - hl7.fhir.au.base#6.0.0
+      - hl7.fhir.au.core#2.0.0
       - hl7.fhir.uv.ipa#1.1.0
       - hl7.fhir.uv.xver-r5.r4#0.1.0
     reason: &ext-reason >-
@@ -253,6 +267,14 @@ dependency_overrides:
       (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev
       (remote_term_svc).
     record: &rule-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
+  - package: hl7.terminology.r4
+    version: 7.0.1
+    served_by: hl7.terminology.r4#7.5.0
+    for:
+      - hl7.fhir.au.base#6.0.0
+      - hl7.fhir.au.core#2.0.0
+    reason: *tho-reason
+    record: *rule-record
   - package: hl7.terminology.r4
     version: 7.1.0
     served_by: hl7.terminology.r4#7.5.0
@@ -291,15 +313,4 @@ dependency_overrides:
     served_by: hl7.fhir.uv.smart-app-launch#2.2.0
     for: [hl7.fhir.uv.ipa#1.1.0]
     reason: aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.
-    record: *rule-record
-
-  - package: hl7.fhir.au.core
-    version: 2.0.0
-    served_by: none
-    for: [hl7.fhir.au.ps#1.0.0]
-    reason: >-
-      Not served: installing AU Core 2.0.0 (and its AU Base 6.0.0) after 3.0.0-preview1
-      makes the older profiles the unversioned default, and STORE_ONLY serves
-      only the newest version. AU PS 1.0.0's unversioned references resolve to
-      AU Core 3.0.0-preview1.
     record: *rule-record

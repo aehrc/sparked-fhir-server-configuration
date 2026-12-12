@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Tests for restore_unversioned_defaults.py, against a fake FHIR server that
+behaves like HAPI 8.10.0 where it matters: an identical PUT is a no-op, a tag
+change is a new version, tags survive a PUT unless X-Meta-Snapshot-Mode: TAG,
+and search sorts by lastUpdated."""
+
+import io
+import json
+import os
+import sys
+import tarfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import restore_unversioned_defaults as r  # noqa: E402
+
+
+def tgz(resources: list[dict]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        files = {"package/package.json": {"name": "x", "version": "1"}}
+        for res in resources:
+            files[f"package/{res['resourceType']}-{res['url'].rsplit('/', 1)[1]}.json"] = res
+        files["package/example/StructureDefinition-ignored.json"] = {
+            "resourceType": "StructureDefinition", "url": "http://x/ignored", "version": "9"}
+        for name, body in files.items():
+            raw = json.dumps(body).encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            tar.addfile(info, io.BytesIO(raw))
+    return buf.getvalue()
+
+
+def sd(name: str, version: str, rtype: str = "StructureDefinition") -> dict:
+    return {"resourceType": rtype, "url": f"http://example.org/{rtype}/{name}", "version": version, "name": name}
+
+
+class FakeHapi(r.Http):
+    def __init__(self):
+        super().__init__("https://fake", "auth")
+        self.store: dict[tuple[str, str], dict] = {}
+        self.clock = 0
+        self.writes = 0
+
+    def add(self, res: dict) -> str:
+        rid = str(len(self.store) + 1)
+        self.clock += 1
+        body = json.loads(json.dumps(res))
+        body["id"] = rid
+        body["meta"] = {"versionId": "1", "lastUpdated": f"{self.clock:06d}"}
+        self.store[(res["resourceType"], rid)] = body
+        return rid
+
+    stored = {"StructureDefinition", "CodeSystem"}
+
+    def resource_types(self):
+        return set(self.stored)
+
+    def search(self, rtype, params):
+        hits = [b for (t, _), b in self.store.items() if t == rtype and b["url"] == params["url"]]
+        hits.sort(key=lambda b: b["meta"]["lastUpdated"], reverse=True)
+        return {"entry": [{"resource": {"id": b["id"], "version": b["version"], "meta": dict(b["meta"])}}
+                          for b in hits]}
+
+    def read(self, rtype, rid):
+        return json.loads(json.dumps(self.store[(rtype, rid)]))
+
+    def put(self, rtype, rid, body, headers=None):
+        old = self.store[(rtype, rid)]
+        strip = lambda d: {k: v for k, v in d.items() if k not in ("meta", "id")}  # noqa: E731
+        old_tags = old["meta"].get("tag", [])
+        new_tags = body.get("meta", {}).get("tag", [])
+        if (headers or {}).get("X-Meta-Snapshot-Mode") == "TAG":
+            tags = new_tags
+        else:
+            tags = old_tags + [t for t in new_tags if t not in old_tags]
+        if strip(old) == strip(body) and tags == old_tags:
+            return old  # suppressed no-op
+        self.clock += 1
+        self.writes += 1
+        stored = json.loads(json.dumps(body))
+        stored["id"] = rid
+        stored["meta"] = {"versionId": str(int(old["meta"]["versionId"]) + 1), "lastUpdated": f"{self.clock:06d}"}
+        if tags:
+            stored["meta"]["tag"] = tags
+        self.store[(rtype, rid)] = stored
+        return stored
+
+
+CATALOGUE = {
+    "entries": [
+        {"package": "p.core", "version": "2.0.0", "targets": ["smile"]},
+        {"package": "p.core", "version": "3.0.0", "targets": ["smile"], "unversioned_default": True},
+        {"package": "p.ext", "version": "1.0.0", "targets": ["smile"], "smile": {"install_mode": "STORE_ONLY"}},
+    ],
+}
+NEW = [sd("patient", "3.0.0"), sd("condition", "3.0.0"), sd("codes", "3.0.0", "CodeSystem"),
+       {"resourceType": "SearchParameter", "url": "http://example.org/sp", "version": "3.0.0"}]
+OLD = [sd("patient", "2.0.0"), sd("condition", "2.0.0"), sd("codes", "2.0.0", "CodeSystem")]
+PACKAGES = {"p.core#3.0.0": tgz(NEW), "p.core#2.0.0": tgz(OLD), "p.ext#1.0.0": tgz([sd("ext", "1.0.0")])}
+
+
+def fetch(url: str) -> bytes:
+    pkg, ver = url.rsplit("/", 2)[-2:]
+    return PACKAGES[f"{pkg}#{ver}"]
+
+
+class RestoreTests(unittest.TestCase):
+    def server(self, order=("new", "old")) -> FakeHapi:
+        s = FakeHapi()
+        for which in order:
+            for res in NEW if which == "new" else OLD:
+                if res["resourceType"] != "SearchParameter":
+                    s.add(res)
+        return s
+
+    def go(self, s, apply, rounds=1):
+        lines = []
+        code = r.run(CATALOGUE, s, fetch, apply, rounds, 0, 0, log=lines.append, sleep=lambda _: None)
+        return code, "\n".join(lines)
+
+    def newest(self, s, name, rtype="StructureDefinition"):
+        return s.search(rtype, {"url": f"http://example.org/{rtype}/{name}"})["entry"][0]["resource"]["version"]
+
+    def test_canonicals_skip_examples_and_search_parameters(self):
+        items = r.canonicals(PACKAGES["p.core#3.0.0"], "p.core#3.0.0")
+        self.assertEqual([(c.type, c.url.rsplit("/", 1)[1]) for c in items],
+                         [("CodeSystem", "codes"), ("StructureDefinition", "condition"),
+                          ("StructureDefinition", "patient")])
+
+    def test_check_only_reports_shadowed_defaults_and_writes_nothing(self):
+        s = self.server()
+        code, out = self.go(s, apply=False)
+        self.assertEqual(code, 1)
+        self.assertIn("3 shadowed by another version", out)
+        self.assertEqual(s.writes, 0)
+
+    def test_apply_makes_the_default_newest_without_changing_it(self):
+        s = self.server()
+        before = {k: v for k, v in s.store.items() if v["version"] == "3.0.0"}
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        for name in ("patient", "condition"):
+            self.assertEqual(self.newest(s, name), "3.0.0")
+        self.assertEqual(self.newest(s, "codes", "CodeSystem"), "3.0.0")
+        for key, old in before.items():
+            now = s.store[key]
+            self.assertNotIn("tag", now["meta"])
+            self.assertEqual({k: v for k, v in now.items() if k != "meta"}, {k: v for k, v in old.items() if k != "meta"})
+        self.assertEqual(s.writes, 6)  # two writes per shadowed resource
+
+    def test_nothing_to_do_when_installed_in_order(self):
+        s = self.server(order=("old", "new"))
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(s.writes, 0)
+        self.assertIn("3 ok", out)
+
+    def test_a_second_run_is_a_no_op(self):
+        s = self.server()
+        self.go(s, apply=True)
+        writes = s.writes
+        code, _ = self.go(s, apply=True)
+        self.assertEqual((code, s.writes), (0, writes))
+
+    def test_missing_default_fails_and_is_not_written(self):
+        s = FakeHapi()
+        for res in OLD:
+            s.add(res)
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("default version missing", out)
+        self.assertEqual(s.writes, 0)
+
+    def test_existing_tags_survive_the_resave(self):
+        s = FakeHapi()
+        tagged = dict(NEW[0], meta={"tag": [{"system": "http://keep", "code": "me"}]})
+        rid = s.add(tagged)
+        s.store[("StructureDefinition", rid)]["meta"]["tag"] = [{"system": "http://keep", "code": "me"}]
+        s.add(OLD[0])
+        r.resave(s, "StructureDefinition", rid)
+        self.assertEqual(s.store[("StructureDefinition", rid)]["meta"]["tag"], [{"system": "http://keep", "code": "me"}])
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
+    def test_types_the_server_does_not_store_are_not_checked(self):
+        s = self.server()
+        s.stored = {"StructureDefinition"}
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("does not store CodeSystem", out)
+        self.assertEqual(self.newest(s, "codes", "CodeSystem"), "2.0.0")
+        self.assertEqual(s.writes, 4)
+
+    def test_probes_cover_installed_entries_only(self):
+        items = r.probes(CATALOGUE, fetch, {"StructureDefinition"})
+        self.assertEqual(sorted(c.package for c in items), ["p.core#2.0.0", "p.core#3.0.0"])
+
+    def test_probes_only_use_types_the_server_stores(self):
+        items = r.probes(CATALOGUE, fetch, {"CodeSystem"})
+        self.assertEqual({c.type for c in items}, {"CodeSystem"})
+        self.assertEqual(r.probes(CATALOGUE, fetch, {"Questionnaire"}), [])
+
+    def test_waiting_for_the_seed_then_restoring(self):
+        s = self.server()
+        lines = []
+        code = r.run(CATALOGUE, s, fetch, True, 1, 0, 60, log=lines.append, sleep=lambda _: None)
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(any("every installed package is on the server" in x for x in lines), lines)
+
+    def test_wait_for_seed_times_out_when_a_package_is_absent(self):
+        s = FakeHapi()
+        for res in NEW:
+            if res["resourceType"] != "SearchParameter":
+                s.add(res)
+        lines = []
+        ok = r.wait_for_seed(s, r.probes(CATALOGUE, fetch, {"StructureDefinition"}), 0, lines.append)
+        self.assertFalse(ok)
+        self.assertIn("p.core#2.0.0", lines[-1])
+
+    def test_real_catalogue_names_its_defaults(self):
+        data = r.cat.load_file()
+        refs = [r.cat.entry_ref(e) for e in r.default_entries(data)]
+        self.assertIn("hl7.fhir.au.core#3.0.0-preview1", refs)
+
+
+if __name__ == "__main__":
+    unittest.main()

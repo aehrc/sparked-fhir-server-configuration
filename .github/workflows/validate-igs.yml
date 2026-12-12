@@ -24,6 +24,8 @@ on:
       - 'module-config/packages/**'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
+      - 'scripts/restore_unversioned_defaults.py'
+      - 'scripts/test_restore_unversioned_defaults.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   push:
@@ -38,6 +40,8 @@ on:
       - 'module-config/packages/**'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
+      - 'scripts/restore_unversioned_defaults.py'
+      - 'scripts/test_restore_unversioned_defaults.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   schedule:
@@ -65,6 +69,9 @@ jobs:
 
       - name: Test the checker
         run: python scripts/test_ig_catalogue.py
+
+      - name: Test the unversioned-default restore
+        run: python scripts/test_restore_unversioned_defaults.py
 
       - name: Check igs.yaml and igs.json
         run: python scripts/ig_catalogue.py --check
