@@ -51,6 +51,9 @@ SEED_PREFIX = "classpath:/config_seeding/"
 
 REGISTRY = "https://packages.fhir.org"
 INFERNO_TARGETS = {"inferno-dev", "inferno"}
+# Targets that pull their versions from a feed (aehrc/fhir-ig-feeder writes
+# the feed from this catalogue): the only targets not_in_feed may name.
+FEED_TARGETS = {"tx-dev"}
 USER_AGENT = "sparked-ig-catalogue-check"
 MAX_PACKAGE_BYTES = 200 * 1024 * 1024
 # A merge that adds more entries than this opens no issues and fails: it is a
@@ -215,6 +218,12 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
                 f"{r}: source {e['source']} is not packages.fhir.org, so it cannot target inferno-dev "
                 "or inferno: the validator resolves IGs from the registry (runbook constraint 1)"
             )
+        for target in e.get("not_in_feed", []):
+            if target not in FEED_TARGETS:
+                out.append(f"{r}: not_in_feed names {target}, which does not pull from a feed; only "
+                           f"{', '.join(sorted(FEED_TARGETS))} may be listed")
+            elif target not in e["targets"]:
+                out.append(f"{r}: not_in_feed names {target}, which is not in the entry's targets")
         if "smile" not in e["targets"]:
             for key in ("smile", "test_data"):
                 if key in e:
@@ -603,6 +612,11 @@ def main(argv: list[str] | None = None) -> int:
                     current.splitlines(keepends=True), text.splitlines(keepends=True), "igs.json", "rendered"))
                 return 1
             print(f"igs.yaml: {len(data['entries'])} entries, no problems; igs.json in step")
+            for target in sorted(FEED_TARGETS):
+                held_back = [e for e in data["entries"] if target in e.get("not_in_feed", [])]
+                if held_back:
+                    print(f"{target} serves {len(held_back)} versions its feed does not hold (not_in_feed); "
+                          "a replica rebuilt from the feed would lack them (ADR 0005)")
             for package, (d, others) in sorted(unversioned_defaults(data).items()):
                 if others:
                     print(f"unversioned default kept newest on aucore after each roll: {entry_ref(d)} "

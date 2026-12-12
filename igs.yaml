@@ -10,6 +10,14 @@
 #                scripts/smile_seed.py renders the seed (smile/module-config/ and
 #                smile/deploy/mapped-files.yaml) from the smile entries
 #   tx-dev       tx.dev.hl7.org.au (the hl7au-dev feed, aehrc/fhir-ig-feeder)
+#
+# not_in_feed: [tx-dev] marks a version tx.dev serves that no feed it
+# syndicates holds (hl7au-dev, hl7au-fragments). The decommissioned tx-dev
+# feeder loaded these between Jul 2024 and Nov 2025; they live only in
+# Ontoserver's database, so a replica rebuilt from the feeds lacks them. Kyle
+# Pettigrew, 12 Dec 2026: mark them, do not backfill the feed. The feeder's
+# catalogue pull skips them; sparked-status still expects tx.dev to serve them
+# (ADR 0005).
 #   inferno-dev  staging Inferno, development.inferno.sparked-fhir.com
 #   inferno      production Inferno, inferno.hl7.org.au
 #
@@ -43,6 +51,8 @@
 #     validator resolves IGs from packages.fhir.org (runbook constraint 1,
 #     hl7au/au-fhir-inferno#130)
 #   - at most one unversioned_default and one planned release per package
+#   - not_in_feed names only targets fed from a feed (tx-dev), each one of the
+#     entry's own targets
 #   - a package with more than one STORE_AND_INSTALL smile entry names its
 #     unversioned_default among them: HAPI answers an unversioned canonical
 #     with the most recently updated copy, so an older version installed later
@@ -118,14 +128,14 @@ smile_unseeded_files:
 entries:
   # ---------------------------------------------------------------- AU Base
   # tx.dev also lacks 5.0.0, a published release; recorded as found.
-  - {package: hl7.fhir.au.base, version: 4.2.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 4.2.1-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 4.2.2-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 4.2.2-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 5.1.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.1-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.2-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.2-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 5.1.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   # Seeded on aucore as AU Core 2.0.0's base, for AU PS 1.0.0 (#171). Older
   # than the unversioned default: the apply re-saves 7.0.0-preview1 (ADR 0006).
   - {package: hl7.fhir.au.base, version: 6.0.0, targets: [smile, tx-dev]}
@@ -138,19 +148,20 @@ entries:
 
   # ---------------------------------------------------------------- AU Core
   # tx.dev lacks 1.0.0, a published release; recorded as found.
-  - {package: hl7.fhir.au.core, version: 0.3.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 0.3.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
   - package: hl7.fhir.au.core
     version: 0.4.0-preview
     # Not on packages.fhir.org; listed in the IG's package-list.json.
     source: https://hl7.org.au/fhir/core/0.4.0-preview/package.tgz
     targets: [tx-dev]
-  - {package: hl7.fhir.au.core, version: 1.0.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 1.0.0-preview, targets: [tx-dev]}
+    not_in_feed: [tx-dev]
+  - {package: hl7.fhir.au.core, version: 1.0.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 1.0.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 1.0.0, targets: [inferno-dev, inferno]}
-  - {package: hl7.fhir.au.core, version: 1.1.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 1.1.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   # Seeded on aucore because AU PS 1.0.0 declares it (#171). Older than the
   # unversioned default: the apply re-saves 3.0.0-preview1 (ADR 0006).
   - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
@@ -175,24 +186,27 @@ entries:
       event: 2026-12-melbourne
 
   # ---------------------------------------------------------------- AU Patient Summary
-  - {package: hl7.fhir.au.ps, version: 0.1.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 0.1.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   # 0.2.0-preview, 0.3.0-ballot and 0.4.0-draft are not on packages.fhir.org;
   # each is listed in the IG's package-list.json.
   - package: hl7.fhir.au.ps
     version: 0.2.0-preview
     source: https://hl7.org.au/fhir/ps/0.2.0-preview/package.tgz
     targets: [tx-dev]
+    not_in_feed: [tx-dev]
   - package: hl7.fhir.au.ps
     version: 0.3.0-ballot
     source: https://hl7.org.au/fhir/ps/0.3.0-ballot/package.tgz
     targets: [tx-dev]
+    not_in_feed: [tx-dev]
   - package: hl7.fhir.au.ps
     version: 0.4.0-draft
     source: https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz
     targets: [tx-dev]
-  - {package: hl7.fhir.au.ps, version: 0.5.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ps, version: 1.0.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ps, version: 1.0.0-preview, targets: [tx-dev]}
+    not_in_feed: [tx-dev]
+  - {package: hl7.fhir.au.ps, version: 0.5.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   - {package: hl7.fhir.au.ps, version: 1.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
   - package: hl7.fhir.au.ps
     version: 1.1.0-draft
@@ -217,12 +231,12 @@ entries:
 
   # ---------------------------------------------------------------- AU eRequesting
   # tx.dev only: the ereq Smile node was decommissioned on 2026-08-02 (#85, #87).
-  - {package: hl7.fhir.au.ereq, version: 0.1.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ereq, version: 0.2.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ereq, version: 0.3.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ereq, version: 0.4.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ereq, version: 1.0.0-ballot, targets: [tx-dev]}
-  - {package: hl7.fhir.au.ereq, version: 1.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.1.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.2.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.3.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.4.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.0-ballot, targets: [tx-dev], not_in_feed: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.0-preview, targets: [tx-dev], not_in_feed: [tx-dev]}
   - {package: hl7.fhir.au.ereq, version: 1.0.0, targets: [tx-dev]}
   - {package: hl7.fhir.au.ereq, version: 1.0.1, targets: [tx-dev]}
 

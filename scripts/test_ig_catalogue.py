@@ -103,6 +103,42 @@ class CatalogueTests(unittest.TestCase):
         data["entries"][1]["targets"] = ["smile", "tx-dev"]
         self.assertEqual(problems(data), [])
 
+    def test_not_in_feed_may_name_a_fed_target_of_the_entry(self):
+        data = small()
+        data["entries"][1]["not_in_feed"] = ["tx-dev"]
+        self.assertEqual(problems(data), [])
+        self.assertEqual(json.loads(c.render_json(data))["entries"][1]["not_in_feed"], ["tx-dev"])
+
+    def test_not_in_feed_must_name_one_of_the_entry_targets(self):
+        data = small()
+        data["entries"][1]["targets"] = ["smile"]
+        data["entries"][1]["not_in_feed"] = ["tx-dev"]
+        self.assertIn("hl7.fhir.au.core#3.0.0-preview1: not_in_feed names tx-dev, which is not in the entry's "
+                      "targets", problems(data))
+
+    def test_not_in_feed_names_only_targets_fed_from_a_feed(self):
+        data = small()
+        data["entries"][1]["not_in_feed"] = ["smile", "inferno"]
+        found = problems(data)
+        for target in ("smile", "inferno"):
+            self.assertIn(f"hl7.fhir.au.core#3.0.0-preview1: not_in_feed names {target}, which does not pull "
+                          "from a feed; only tx-dev may be listed", found)
+
+    def test_not_in_feed_is_a_non_empty_list_of_known_targets(self):
+        for value in ([], ["tx-dev", "tx-dev"], ["tx-hl7"], "tx-dev"):
+            data = small()
+            data["entries"][1]["not_in_feed"] = value
+            self.assertTrue(c.schema_problems(data), value)
+
+    def test_the_catalogue_marks_the_tx_dev_versions_no_feed_holds(self):
+        """The 29 versions the decommissioned tx-dev feeder loaded that neither
+        hl7au-dev nor hl7au-fragments holds (aehrc/fhir-ig-feeder run
+        48948249160, 12 Dec 2026)."""
+        marked = {c.entry_ref(e) for e in c.load_file()["entries"] if "tx-dev" in e.get("not_in_feed", [])}
+        self.assertEqual(len(marked), 29)
+        self.assertIn("hl7.fhir.au.core#0.3.0-ballot", marked)
+        self.assertNotIn("hl7.fhir.au.ereq#1.0.0", marked)
+
     def test_duplicate_entry(self):
         data = small()
         data["entries"].append(copy.deepcopy(data["entries"][0]))
