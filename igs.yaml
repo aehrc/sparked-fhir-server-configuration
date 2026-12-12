@@ -351,3 +351,17 @@ dependency_overrides:
     for: [hl7.fhir.uv.ipa#1.1.0]
     reason: aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.
     record: *rule-record
+
+# Per package, reviewed decisions for the IG version watcher
+# (.github/workflows/ig-version-watch.yml, scripts/ig_watch.py), which
+# proposes every new version on packages.fhir.org with the targets of the
+# package's newest entry. Closing a watcher PR declines nothing; a decline is
+# written here. None is set yet. For example:
+#
+# watch:
+#   hl7.fhir.au.core:
+#     ignore: [3.0.0-ballot2]  # declined: never proposed
+#   hl7.terminology.r4:
+#     targets: [tx-dev]        # proposed for these targets only
+#   hl7.fhir.uv.ipa:
+#     enabled: false           # not read at all

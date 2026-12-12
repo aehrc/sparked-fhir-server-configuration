@@ -3,11 +3,24 @@
 
 For each package in igs.yaml, read its packument from packages.fhir.org (GET:
 the registry answers 404 to HEAD) and add one entry per published version
-that is newer than the newest version the catalogue holds for that package.
-Older versions the catalogue lacks are left alone: no backfill. A new entry
-takes the targets (and the smile install mode) of the package's newest entry,
-comes from the registry, and moves no unversioned_default: the person who
-merges the PR decides both.
+the catalogue lacks at or above its floor: the major.minor.patch of the
+newest version the catalogue holds for that package. Versions are compared on
+major.minor.patch only, because AU labels do not sort in publication order
+(the AU Core 2.0.0 cycle went draft, ballot, preview), so a pre-release at the
+floor is new unless the catalogue holds its release. Older versions the
+catalogue lacks are left alone: no backfill. A new entry takes the targets
+(and the smile install mode) of the package's newest entry, comes from the
+registry, and moves no unversioned_default: the person who merges the PR
+decides both.
+
+igs.yaml's optional `watch` section holds per-package decisions: `ignore`
+lists versions a person declined (never proposed, and a planned entry is not
+moved to the registry), `targets` replaces the copied targets, and
+`enabled: false` stops the watcher reading the package at all.
+
+A package packages.fhir.org cannot answer for (a 404 for a package staged
+before its first publication, or an outage) is logged, skipped and listed in
+the PR body and run summary; the run fails only if no package could be read.
 
 A version the catalogue already holds as a planned release is not added
 again. If that planned entry names a source outside the registry (a staging
@@ -27,10 +40,9 @@ Usage:
   python scripts/ig_watch.py --dry-run          # print what a run would add
   python scripts/ig_watch.py --body BODY.md     # edit igs.yaml and igs.json,
                                                 # write the PR body
-  python scripts/ig_watch.py --declined REF ... # skip versions a person
-                                                # declined (<package>#<version>)
 
-With --github-output (or $GITHUB_OUTPUT), it writes changed, held and title.
+With --github-output (or $GITHUB_OUTPUT), it writes changed, held, skipped
+and title; with --summary (or $GITHUB_STEP_SUMMARY), a Markdown summary.
 
 Dependencies: PyYAML and jsonschema (events/requirements.txt).
 """
@@ -40,7 +52,6 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
-import json
 import os
 import re
 import sys
@@ -56,9 +67,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ig_catalogue as c  # noqa: E402
 
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?$")
-# A marker in the PR body listing the versions it proposes, so the workflow
-# can tell which versions a closed (declined) PR held.
-MARKER = "ig-watch-versions:"
 
 
 class WatchError(Exception):
@@ -68,22 +76,34 @@ class WatchError(Exception):
 # ---------------------------------------------------------------- versions
 
 
-def version_key(version: str) -> tuple:
-    """Semantic Versioning 2.0.0 precedence: a pre-release sorts before its
-    release, numeric identifiers before alphanumeric ones, and identifiers
-    compare left to right (3.0.0-ballot1 < 3.0.0-preview1 < 3.0.0)."""
+def release(version: str) -> tuple[int, int, int]:
+    """major.minor.patch: the only part of a version the watcher orders by.
+    AU pre-release labels are not in publication order under SemVer
+    precedence (ballot < draft < preview as strings, but AU Core 2.0.0 went
+    draft, ballot, preview), so no order between two labels is assumed."""
     m = VERSION_RE.match(version)
     if not m:
         raise WatchError(f"{version} is not a package version")
-    major, minor, patch, pre = m.groups()
-    if pre is None:
-        return int(major), int(minor), int(patch), 1, ()
-    ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
-    return int(major), int(minor), int(patch), 0, ids
+    return int(m[1]), int(m[2]), int(m[3])
+
+
+def is_prerelease(version: str) -> bool:
+    release(version)
+    return "-" in version
+
+
+def listing_key(version: str) -> tuple:
+    """The order new versions are listed and added in: by release, a
+    pre-release before its release, labels alphabetically. Not precedence."""
+    return release(version), not is_prerelease(version), version
 
 
 def newest(entries: list[dict]) -> dict:
-    return max(entries, key=lambda e: version_key(e["version"]))
+    """The entry whose targets a new version copies: the highest release, a
+    release over its pre-releases, and among pre-releases of one release the
+    one listed last in igs.yaml (the order a person wrote them in)."""
+    ranked = [(release(e["version"]), not is_prerelease(e["version"]), i) for i, e in enumerate(entries)]
+    return entries[max(range(len(entries)), key=lambda i: ranked[i])]
 
 
 # ---------------------------------------------------------------- freeze
@@ -115,7 +135,8 @@ def active_freeze(now: dt.datetime, events_dir: Path = c.EVENTS_DIR) -> tuple[st
 @dataclass
 class Addition:
     entry: dict
-    after: dict  # the package's newest entry, whose targets it copies
+    after: dict  # the package's newest entry, whose targets (or smile settings) it copies
+    targets_from_watch: bool = False  # the targets are the package's watch.targets
 
 
 @dataclass
@@ -123,15 +144,17 @@ class Plan:
     additions: list[Addition] = field(default_factory=list)
     promotions: list[dict] = field(default_factory=list)  # planned entries now on the registry, source dropped
     published_planned: list[dict] = field(default_factory=list)  # planned entries now on the registry, unchanged
-    declined: list[str] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)  # <package>#<version> a watch.ignore list skipped
+    unwatched: list[str] = field(default_factory=list)  # packages with watch.enabled false
+    skipped: dict[str, str] = field(default_factory=dict)  # package: why packages.fhir.org could not be read
 
     def empty(self) -> bool:
         return not (self.additions or self.promotions)
 
 
-def new_entry(package: str, version: str, after: dict) -> dict:
-    entry = {"package": package, "version": version, "targets": list(after["targets"])}
-    if "smile" in after["targets"]:
+def new_entry(package: str, version: str, after: dict, targets: list[str]) -> dict:
+    entry = {"package": package, "version": version, "targets": list(targets)}
+    if "smile" in targets:
         # The install mode and dependency fetch are per package (STORE_ONLY
         # for a package whose canonical URLs overlap another's). A
         # package_url names one version's file, so it is not copied.
@@ -141,43 +164,60 @@ def new_entry(package: str, version: str, after: dict) -> dict:
     return entry
 
 
-def plan(data: dict, fetch: c.Fetch = c.http_get, declined: set[str] | None = None, log=print) -> Plan:
-    declined = declined or set()
+def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
     out = Plan()
-    errors = []
+    watch = data.get("watch") or {}
+    read = 0
     for package in sorted(data["packages"]):
         held = [e for e in data["entries"] if e["package"] == package]
         if not held:
             continue
+        settings = watch.get(package) or {}
+        if settings.get("enabled", True) is False:
+            log(f"not watched: {package} (watch.enabled is false)")
+            out.unwatched.append(package)
+            continue
         try:
             published = {v for v in c.registry_versions(package, fetch) if VERSION_RE.match(v)}
-        except (OSError, ValueError, urllib.error.URLError) as err:
-            errors.append(f"{package}: packages.fhir.org could not be read ({err})")
+        except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
+            log(f"skip: {package}: packages.fhir.org could not be read ({err})")
+            out.skipped[package] = str(err)
             continue
+        read += 1
+        ignore = set(settings.get("ignore", []))
         catalogued = {e["version"] for e in held}
         for e in held:
             if "planned" in e and e["version"] in published:
                 if c.is_registry(e):
                     out.published_planned.append(e)
+                elif e["version"] in ignore:
+                    log(f"ignore: {c.entry_ref(e)} keeps its source (watch.ignore)")
+                    out.ignored.append(c.entry_ref(e))
                 else:
                     out.promotions.append(e)
         # A planned version not on the registry yet is not the floor: a release
-        # before it (a fix to the current one) is still new.
+        # before it (a fix to the current one) is still new. A package whose
+        # only entry is planned and unpublished takes that entry's release.
         known = [e for e in held if "planned" not in e or e["version"] in published]
-        floor = version_key(newest(known)["version"]) if known else None
-        current = [e for e in held if "retired" not in e] or held
-        after = newest(current)
-        for version in sorted(published - catalogued, key=version_key):
-            if floor is not None and version_key(version) <= floor:
-                continue
+        floor = max(release(e["version"]) for e in known or held)
+        releases = {release(v) for v in catalogued if not is_prerelease(v)}
+        after = newest([e for e in held if "retired" not in e] or held)
+        targets = settings.get("targets") or after["targets"]
+        for version in sorted(published - catalogued, key=listing_key):
+            if release(version) < floor:
+                continue  # no backfill
+            if is_prerelease(version) and release(version) in releases:
+                continue  # its release is catalogued
             r = c.ref(package, version)
-            if r in declined:
-                log(f"skip: {r} was declined (a closed watcher PR proposed it)")
-                out.declined.append(r)
+            if version in ignore:
+                log(f"ignore: {r} (watch.ignore)")
+                out.ignored.append(r)
                 continue
-            out.additions.append(Addition(new_entry(package, version, after), after))
-    if errors:
-        raise WatchError("; ".join(errors))
+            out.additions.append(Addition(new_entry(package, version, after, targets), after,
+                                          targets_from_watch="targets" in settings))
+    if out.skipped and not read:
+        raise WatchError("packages.fhir.org could not be read for any package: "
+                         + "; ".join(f"{k} ({v})" for k, v in out.skipped.items()))
     return out
 
 
@@ -341,10 +381,10 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
         "packages.fhir.org has published versions of catalogue packages that igs.yaml does not hold yet.",
         "",
         "**The person merging decides the targets and the unversioned default.** Each new entry copies the "
-        "targets (and smile install mode) of its package's newest entry, comes from the registry, and moves no "
-        "`unversioned_default`. Edit igs.yaml on this branch, re-render igs.json "
-        "(`python scripts/ig_catalogue.py`) and push; once a person has pushed, the watcher leaves the branch "
-        "alone. Merging opens each version's IG Release Tracking issue.",
+        "targets (and smile install mode) of its package's newest entry, unless igs.yaml's `watch.<package>.targets` "
+        "names them, comes from the registry, and moves no `unversioned_default`. Edit igs.yaml on this branch, "
+        "re-render igs.json (`python scripts/ig_catalogue.py`) and push; while this PR has a commit by a person, "
+        "the watcher leaves the branch alone. Merging opens each version's IG Release Tracking issue.",
         "",
     ]
     if p.additions:
@@ -356,7 +396,8 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
             out.append(f"### {title} {e['version']} (`{c.entry_ref(e)}`)")
             out.append("")
             out.append(f"- Registry: https://packages.fhir.org/{e['package']}/{e['version']}")
-            out.append(f"- Targets: {', '.join(e['targets'])} (copied from {a.after['version']})")
+            why = "watch.targets in igs.yaml" if a.targets_from_watch else f"copied from {a.after['version']}"
+            out.append(f"- Targets: {', '.join(e['targets'])} ({why})")
             if "smile" in e:
                 out.append(f"- Smile install settings (copied from {a.after['version']}): {flow(e['smile'])}")
             out.append("- Declared dependencies:")
@@ -372,11 +413,7 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
         for e in p.promotions:
             out.append(f"- `{c.entry_ref(e)}` (was `{e['source']}`)")
         out.append("")
-    if p.declined:
-        out.append("Not proposed again, because a closed watcher PR held them: "
-                   + ", ".join(f"`{r}`" for r in p.declined)
-                   + ". Add one to igs.yaml by hand to take it after all.")
-        out.append("")
+    out.extend(not_checked_lines(p))
     out.append("## Catalogue checks after this change")
     out.append("")
     if problems:
@@ -393,23 +430,53 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
                "and `Validate IG Catalogue` has not run. **Close and reopen the PR** (or push a commit to it) "
                "to run the checks. Do the same after the watcher updates the branch again.")
     out.append("")
-    out.append("To decline a version, close this PR: the watcher does not propose a version a closed watcher "
-               "PR held again, unless it is added by hand.")
+    out.append("## Declining a version")
+    out.append("")
+    out.append("Closing this PR declines nothing: the next run opens a new one. To decline a version for good, "
+               "remove its entry on this branch and add the version to `watch.<package>.ignore` in igs.yaml "
+               "(or do that on main in a separate PR). To stop proposing a shared dependency for `smile`, set "
+               "`watch.<package>.targets`; to stop watching a package, set `watch.<package>.enabled: false`.")
     if run_url:
         out.append("")
         out.append(f"Watcher run: {run_url}")
-    refs = sorted(added | {c.entry_ref(e) for e in p.promotions})
-    out.append("")
-    out.append(f"<!-- {MARKER} {' '.join(refs)} -->")
     return "\n".join(out) + "\n"
 
 
-def declined_from_bodies(bodies: list[str]) -> set[str]:
-    out: set[str] = set()
-    for body in bodies:
-        for m in re.finditer(rf"<!-- {re.escape(MARKER)} ([^>]*?) -->", body or ""):
-            out.update(m.group(1).split())
+def not_checked_lines(p: Plan) -> list[str]:
+    """The packages this run did not read, for the PR body and run summary."""
+    out = []
+    if p.skipped:
+        out.append("**Not checked this run**: packages.fhir.org could not be read for these packages, so any new "
+                   "version of theirs is missing here; the next run tries again.")
+        out.append("")
+        out.extend(f"- `{package}`: {why}" for package, why in sorted(p.skipped.items()))
+        out.append("")
+    if p.ignored:
+        out.append("Skipped by `watch.<package>.ignore` in igs.yaml: " + ", ".join(f"`{r}`" for r in p.ignored) + ".")
+        out.append("")
+    if p.unwatched:
+        out.append("Not watched (`watch.<package>.enabled: false`): " + ", ".join(f"`{x}`" for x in p.unwatched) + ".")
+        out.append("")
     return out
+
+
+def run_summary(result: "Result") -> str:
+    """Markdown for the workflow run's summary page."""
+    out = ["## IG version watcher", ""]
+    if result.held:
+        event, start, end = result.held
+        out.append(f"Held: inside the {event} freeze ({start.isoformat()} to {end.isoformat()}); nothing read.")
+        return "\n".join(out) + "\n"
+    p = result.plan
+    if p.empty():
+        out.append("No new versions.")
+    for a in p.additions:
+        out.append(f"- add `{c.entry_ref(a.entry)}`, targets {', '.join(a.entry['targets'])}")
+    for e in p.promotions:
+        out.append(f"- from packages.fhir.org now: `{c.entry_ref(e)}`")
+    out.append("")
+    out.extend(not_checked_lines(p))
+    return "\n".join(out) + "\n"
 
 
 # ---------------------------------------------------------------- run
@@ -428,7 +495,7 @@ class Result:
 
 
 def run(*, catalogue: Path = c.CATALOGUE, rendered: Path = c.RENDERED, events_dir: Path = c.EVENTS_DIR,
-        fetch: c.Fetch = c.http_get, now: dt.datetime | None = None, declined: set[str] | None = None,
+        fetch: c.Fetch = c.http_get, now: dt.datetime | None = None,
         dry_run: bool = False, seeded: list[dict] | None = None, run_url: str | None = None, log=print) -> Result:
     now = now or dt.datetime.now(dt.timezone.utc)
     held = active_freeze(now, events_dir)
@@ -442,7 +509,7 @@ def run(*, catalogue: Path = c.CATALOGUE, rendered: Path = c.RENDERED, events_di
     found = c.problems(data, seeded=seeded)
     if found:
         raise WatchError("igs.yaml has problems on main; fix them first: " + "; ".join(found))
-    p = plan(data, fetch, declined, log=log)
+    p = plan(data, fetch, log=log)
     for e in p.published_planned:
         log(f"published: planned {c.entry_ref(e)} is on packages.fhir.org; igs.yaml already holds it")
     if p.empty():
@@ -470,21 +537,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dry-run", action="store_true", help="print what would change; write nothing")
     parser.add_argument("--body", type=Path, help="write the PR body here")
-    parser.add_argument("--declined", nargs="*", default=[], help="<package>#<version> not to propose")
-    parser.add_argument("--declined-bodies", type=Path,
-                        help="a JSON list of closed watcher PR bodies; their versions are not proposed")
     parser.add_argument("--github-output", type=Path, default=os.environ.get("GITHUB_OUTPUT") or None)
+    parser.add_argument("--summary", type=Path, default=os.environ.get("GITHUB_STEP_SUMMARY") or None,
+                        help="append a Markdown summary of the run here")
     parser.add_argument("--run-url", help="link to the workflow run, for the PR body")
     args = parser.parse_args(argv)
 
-    declined = set(args.declined)
-    if args.declined_bodies:
-        declined |= declined_from_bodies(json.loads(args.declined_bodies.read_text(encoding="utf-8")))
     try:
-        result = run(declined=declined, dry_run=args.dry_run, run_url=args.run_url)
+        result = run(dry_run=args.dry_run, run_url=args.run_url)
     except (WatchError, c.CatalogueError, OSError, yaml.YAMLError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
+    skipped = result.plan.skipped if result.plan else {}
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for package, why in sorted(skipped.items()):
+            print(f"::warning::{package} not checked: packages.fhir.org could not be read ({why})")
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as f:
+            f.write(run_summary(result))
     if args.dry_run and result.changed:
         print(f"\n--- PR title: {result.title}\n")
         print(result.body)
@@ -494,6 +564,7 @@ def main(argv: list[str] | None = None) -> int:
         with args.github_output.open("a", encoding="utf-8") as f:
             f.write(f"changed={'true' if result.changed and not args.dry_run else 'false'}\n")
             f.write(f"held={'true' if result.held else 'false'}\n")
+            f.write(f"skipped={len(skipped)}\n")
             f.write(f"title={result.title}\n")
     return 0
 

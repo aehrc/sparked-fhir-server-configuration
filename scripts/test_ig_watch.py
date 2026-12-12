@@ -149,16 +149,58 @@ class Workspace:
         self.tmp.cleanup()
 
 
-class VersionOrderTests(unittest.TestCase):
-    def test_semver_precedence(self):
-        order = ["2.0.0", "3.0.0-ballot1", "3.0.0-draft", "3.0.0-preview1", "3.0.0-preview2", "3.0.0", "3.0.1",
-                 "10.0.0"]
-        self.assertEqual(sorted(reversed(order), key=w.version_key), order)
+def proposed(catalogued: list[str], published: list[str], planned: str | None = None) -> list[str]:
+    """The AU Core versions plan() proposes, given the catalogued versions
+    (in igs.yaml order), what packages.fhir.org has, and an optional planned
+    version not published yet."""
+    entries = [{"package": "hl7.fhir.au.core", "version": v, "targets": ["tx-dev"]} for v in catalogued]
+    if planned:
+        entries.append({"package": "hl7.fhir.au.core", "version": planned, "targets": ["tx-dev"],
+                        "planned": {"expected": "2027-01-01", "source": "https://example.org/x",
+                                    "confirmed": "2026-12-01"}})
+    data = {"packages": {"hl7.fhir.au.core": {"title": "AU Core"}}, "entries": entries}
+    p = w.plan(data, Registry({"hl7.fhir.au.core": {v: {} for v in published}}), log=lambda _: None)
+    return [a.entry["version"] for a in p.additions]
 
-    def test_numeric_identifiers_sort_numerically_and_before_words(self):
-        self.assertLess(w.version_key("1.0.0-2"), w.version_key("1.0.0-10"))
-        self.assertLess(w.version_key("1.0.0-10"), w.version_key("1.0.0-a"))
-        self.assertLess(w.version_key("1.0.0-a"), w.version_key("1.0.0-a.1"))
+
+class VersionOrderTests(unittest.TestCase):
+    """AU labels are not in SemVer order: the AU Core 2.0.0 cycle published
+    2.0.0-draft (2025-06-16), 2.0.0-ballot (2025-07-31) and 2.0.0-preview
+    (2025-11-27), but ballot < draft < preview as strings."""
+
+    def test_the_au_core_2_0_0_cycle_is_proposed_in_publication_order(self):
+        self.assertEqual(proposed(["1.0.0", "2.0.0-draft"], ["1.0.0", "2.0.0-draft", "2.0.0-ballot"]),
+                         ["2.0.0-ballot"], "a ballot after a draft is new, though it sorts before it")
+        self.assertEqual(proposed(["1.0.0", "2.0.0-draft", "2.0.0-ballot"],
+                                  ["1.0.0", "2.0.0-draft", "2.0.0-ballot", "2.0.0-preview"]),
+                         ["2.0.0-preview"])
+        self.assertEqual(proposed(["1.0.0", "2.0.0-draft", "2.0.0-ballot", "2.0.0-preview"],
+                                  ["1.0.0", "2.0.0-draft", "2.0.0-ballot", "2.0.0-preview", "2.0.0"]),
+                         ["2.0.0"])
+
+    def test_a_later_ballot_or_draft_after_a_preview_is_proposed(self):
+        published = ["2.0.0", "3.0.0-ballot1", "3.0.0-preview1", "3.0.0-ballot2", "3.0.0-draft2"]
+        self.assertEqual(proposed(["2.0.0", "3.0.0-ballot1", "3.0.0-preview1"], published),
+                         ["3.0.0-ballot2", "3.0.0-draft2"])
+
+    def test_a_pre_release_of_a_catalogued_release_is_not_proposed(self):
+        self.assertEqual(proposed(["3.0.0-preview1", "3.0.0"], ["3.0.0-preview1", "3.0.0", "3.0.0-preview2",
+                                                                 "3.0.1-draft"]), ["3.0.1-draft"])
+
+    def test_an_older_release_is_not_backfilled(self):
+        self.assertEqual(proposed(["3.0.0-preview1"], ["2.0.0", "2.1.0-draft", "3.0.0-preview1", "10.0.0"]),
+                         ["10.0.0"], "numeric, not string, comparison of the release")
+
+    def test_a_planned_only_package_takes_its_planned_release_as_the_floor(self):
+        self.assertEqual(proposed([], ["0.1.0", "0.9.0", "1.0.0-draft", "1.1.0"], planned="1.0.0-ballot"),
+                         ["1.0.0-draft", "1.1.0"], "not every registry version")
+
+    def test_the_newest_entry_prefers_a_release_then_the_last_listed(self):
+        entries = [{"version": v} for v in ["3.0.0-preview1", "3.0.0-ballot2", "2.0.0", "2.1.0"]]
+        self.assertEqual(w.newest(entries)["version"], "3.0.0-ballot2", "listed last among 3.0.0 pre-releases")
+        entries.append({"version": "3.0.0"})
+        entries.append({"version": "3.0.0-draft3"})
+        self.assertEqual(w.newest(entries)["version"], "3.0.0")
 
 
 class WatchTests(unittest.TestCase):
@@ -185,7 +227,7 @@ class WatchTests(unittest.TestCase):
         self.assertIn("Add AU Core 3.0.0 to the IG catalogue", result.title)
 
     def test_older_versions_the_catalogue_lacks_are_not_backfilled(self):
-        result = self.ws.run(registry(hl7_fhir_au_core={"1.0.0": {}, "2.1.0-draft": {}, "3.0.0-ballot1": {}},
+        result = self.ws.run(registry(hl7_fhir_au_core={"1.0.0": {}, "2.1.0-draft": {}, "2.0.0-preview": {}},
                                       hl7_fhir_au_base={"5.0.0": {}}))
         self.assertFalse(result.changed)
         self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
@@ -287,31 +329,74 @@ class WatchTests(unittest.TestCase):
         # the static check says so, for the person merging to decide.
         self.assertIn("hl7.terminology.r4: 2 versions are installed on aucore", body)
         self.assertIn("Close and reopen the PR", body)
-        self.assertIn("<!-- ig-watch-versions: hl7.fhir.au.base#7.0.0 hl7.fhir.au.core#3.0.0 "
-                      "hl7.fhir.au.core#3.1.0-ballot hl7.terminology.r4#7.6.0 -->", body)
+        self.assertIn("Closing this PR declines nothing", body)
+        self.assertNotIn("Not checked this run", body)
         self.assertEqual(result.title, "Add AU Base 7.0.0, AU Core 3.0.0, AU Core 3.1.0-ballot and "
                                        "HL7 Terminology 7.6.0 to the IG catalogue")
 
-    def test_a_declined_version_is_not_proposed_again(self):
-        body = w.pr_body(w.Plan(additions=[w.Addition(
-            {"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["tx-dev"]}, {"version": "2.0.0"})]),
-            c.load(CATALOGUE.replace("dependency_overrides: []", "")), registry(hl7_fhir_au_core={"3.0.0": {}}), [])
-        declined = w.declined_from_bodies([body, None, "unrelated"])
-        self.assertEqual(declined, {"hl7.fhir.au.core#3.0.0"})
-        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), declined=declined)
+    def with_watch(self, watch: str):
+        self.ws.close()
+        self.ws = Workspace(CATALOGUE + "\nwatch:\n" + watch)
+
+    def test_an_ignored_version_is_not_proposed_or_promoted(self):
+        self.with_watch("  hl7.fhir.au.core: {ignore: [3.0.0]}\n  hl7.fhir.au.ps: {ignore: [1.1.0-draft]}\n")
+        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {}, "3.0.1": {}},
+                                      hl7_fhir_au_ps={"1.1.0-draft": {}}))
+        self.assertEqual([c.entry_ref(a.entry) for a in result.plan.additions], ["hl7.fhir.au.core#3.0.1"])
+        self.assertEqual(result.plan.promotions, [], "the staged source is kept")
+        self.assertEqual(result.plan.ignored, ["hl7.fhir.au.core#3.0.0", "hl7.fhir.au.ps#1.1.0-draft"])
+        self.assertIn("Skipped by `watch.<package>.ignore` in igs.yaml: `hl7.fhir.au.core#3.0.0`, "
+                      "`hl7.fhir.au.ps#1.1.0-draft`.", result.body)
+        ps = next(e for e in self.ws.data()["entries"] if c.entry_ref(e) == "hl7.fhir.au.ps#1.1.0-draft")
+        self.assertIn("source", ps)
+
+    def test_watch_targets_replace_the_copied_targets(self):
+        self.with_watch("  hl7.terminology.r4: {targets: [tx-dev]}\n"
+                        "  hl7.fhir.uv.xver-r5.r4: {targets: [smile, tx-dev]}\n")
+        result = self.ws.run(registry(hl7_terminology_r4={"7.6.0": {}}, **{"hl7.fhir.uv.xver-r5.r4": {"0.2.0": {}}}))
+        added = {c.entry_ref(a.entry): a.entry for a in result.plan.additions}
+        self.assertEqual(added["hl7.terminology.r4#7.6.0"],
+                         {"package": "hl7.terminology.r4", "version": "7.6.0", "targets": ["tx-dev"]})
+        self.assertEqual(added["hl7.fhir.uv.xver-r5.r4#0.2.0"]["smile"], {"install_mode": "STORE_ONLY"},
+                         "smile settings still come from the newest entry")
+        self.assertIn("- Targets: tx-dev (watch.targets in igs.yaml)", result.body)
+        self.assertNotIn("2 versions are installed on aucore", result.body)
+
+    def test_an_unwatched_package_is_not_read(self):
+        self.with_watch("  hl7.terminology.r4: {enabled: false}\n")
+        reg = registry(hl7_terminology_r4={"7.6.0": {}})
+        result = self.ws.run(reg)
         self.assertFalse(result.changed)
-        self.assertEqual(result.plan.declined, ["hl7.fhir.au.core#3.0.0"])
+        self.assertNotIn(f"{c.REGISTRY}/hl7.terminology.r4", reg.urls)
+        self.assertIn("not watched: hl7.terminology.r4 (watch.enabled is false)", result.logs)
+
+    def test_a_watch_entry_must_name_a_catalogue_package(self):
+        data = c.load(CATALOGUE + "\nwatch:\n  hl7.fhir.au.nope: {enabled: false}\n")
+        self.assertIn("watch: hl7.fhir.au.nope is not in packages", c.problems(data, seeded=[]))
+        data = c.load(CATALOGUE + "\nwatch:\n  hl7.fhir.au.core: {}\n")
+        self.assertTrue(any(p.startswith("schema: watch/hl7.fhir.au.core") for p in c.problems(data, seeded=[])))
 
     def test_a_dry_run_writes_nothing(self):
         result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {}}), dry_run=True)
         self.assertTrue(result.changed)
         self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
 
-    def test_a_registry_outage_fails_without_writing(self):
-        reg = registry()
-        del reg.packages["hl7.fhir.au.ps"]
+    def test_a_package_the_registry_cannot_answer_for_is_skipped_and_listed(self):
+        reg = registry(hl7_fhir_au_core={"3.0.0": {}})
+        del reg.packages["hl7.fhir.au.ps"]  # a 404, as for a package staged before its first publication
+        result = self.ws.run(reg)
+        self.assertEqual([c.entry_ref(a.entry) for a in result.plan.additions], ["hl7.fhir.au.core#3.0.0"],
+                         "the other packages are still checked")
+        self.assertEqual(list(result.plan.skipped), ["hl7.fhir.au.ps"])
+        self.assertIn("**Not checked this run**", result.body)
+        self.assertIn("- `hl7.fhir.au.ps`: 404 ", result.body)
+        summary = w.run_summary(result)
+        self.assertIn("- add `hl7.fhir.au.core#3.0.0`", summary)
+        self.assertIn("- `hl7.fhir.au.ps`: 404 ", summary)
+
+    def test_a_registry_outage_for_every_package_fails_without_writing(self):
         with self.assertRaises(w.WatchError):
-            self.ws.run(reg)
+            self.ws.run(Registry({}))
         self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE)
 
     def test_the_real_catalogue_takes_an_addition_to_every_package(self):
@@ -327,7 +412,11 @@ class WatchTests(unittest.TestCase):
         new_text = w.edit_text(text, data, p)  # raises if the text edit and the data disagree
         self.assertEqual(len(p.additions), len(packages))
         self.assertEqual(len(c.load(new_text)["entries"]), len(data["entries"]) + len(packages))
-        self.assertEqual(new_text.count("\n#"), text.count("\n#"), "no comment lost")
+        def comments(t: str) -> list[str]:
+            return [line for line in t.splitlines() if line.lstrip().startswith("#")]
+
+        self.assertTrue(any(line.startswith(" ") for line in comments(text)), "indented comments are counted")
+        self.assertEqual(comments(new_text), comments(text), "no comment lost, indented or not")
 
 
 class FreezeTests(unittest.TestCase):

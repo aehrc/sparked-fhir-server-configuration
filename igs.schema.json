@@ -61,6 +61,36 @@
     "dependency_overrides": {
       "type": "array",
       "items": {"$ref": "#/$defs/override"}
+    },
+    "watch": {
+      "description": "Per package, a reviewed decision for the IG version watcher (scripts/ig_watch.py). A package not listed is watched with the defaults.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/package_id"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "enabled": {
+            "description": "false: the watcher does not read this package.",
+            "type": "boolean"
+          },
+          "targets": {
+            "description": "The targets a new version is proposed with, in place of those of the package's newest entry (a shared dependency proposed for tx-dev only, say).",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/target"}
+          },
+          "ignore": {
+            "description": "Versions a person declined: never proposed, and a planned entry of one is not moved to the registry.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/version"}
+          }
+        }
+      }
     }
   },
   "$defs": {

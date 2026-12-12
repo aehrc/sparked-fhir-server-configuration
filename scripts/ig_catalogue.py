@@ -279,6 +279,9 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
         if record and not record_ok(record):
             out.append(f"{entry_ref(e)}: retired.record {record} is not a file in this repository")
     out += version_order_problems(entries)
+    for package in data.get("watch") or {}:
+        if package not in packages:
+            out.append(f"watch: {package} is not in packages")
     return out + seed_problems(data, seeded)
 
 
