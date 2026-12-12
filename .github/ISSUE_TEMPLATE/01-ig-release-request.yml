@@ -1,159 +1,85 @@
 name: Implementation Guide Release Request
-description: Request to add or update a FHIR Implementation Guide on the Sparked FHIR Server
+description: Ask for a FHIR IG package version to be added to the Sparked IG catalogue (igs.yaml) and the services it lists
 title: "[IG Release]: "
 labels: ["ig-release", "needs-review"]
 assignees: []
 
+# The automation reads every field below by its label
+# (scripts/issue_field_checks.js, readIgRequest); rename a label there too.
 body:
   - type: markdown
     attributes:
       value: |
         ## Implementation Guide Release Request
-        Use this template to request deployment of a new or updated FHIR Implementation Guide (IG) to the Sparked FHIR Server.
+        Sparked lists the IG package versions it serves in one catalogue, [`igs.yaml`](https://github.com/aehrc/sparked-server-configuration/blob/main/igs.yaml) ([ADR 0005](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/adr/0005-ig-catalogue-and-repo-roles.md)). This form asks for one version to be added to it.
 
-        **For non-technical users**: Please fill out as much as you can. Our team will help with technical details.
+        **You may not need this form.** A watcher adds every new version of a package already in the catalogue once packages.fhir.org publishes it. Use this form for what it cannot see: a package published on hl7.org.au but not on packages.fhir.org, an older version, or a package new to the catalogue. A package from any other site (a staging or branch build) is added by a maintainer by hand: raise a General request.
 
   - type: input
-    id: ig-name
+    id: package-id
     attributes:
-      label: Implementation Guide Name
-      description: What is the name of the IG? (e.g., "International Patient Summary", "AU eRequesting")
-      placeholder: "International Patient Summary"
+      label: Package ID
+      description: The FHIR package id, from the IG's `package.json`.
+      placeholder: "hl7.fhir.au.core"
     validations:
       required: true
 
   - type: input
-    id: ig-version
+    id: version
     attributes:
-      label: IG Version
-      description: Which version should be deployed? (e.g., "3.0.0", "1.2.0-ballot")
-      placeholder: "3.0.0"
-    validations:
-      required: true
-
-  - type: input
-    id: ig-package-id
-    attributes:
-      label: NPM Package ID
-      description: The NPM package identifier (e.g., "hl7.fhir.uv.ips"). This can be found in the IG's package.json file.
-      placeholder: "hl7.fhir.uv.ips"
-    validations:
-      required: true
-
-  - type: input
-    id: ig-url
-    attributes:
-      label: IG URL or Documentation Link
-      description: Link to the IG specification or documentation
-      placeholder: "https://hl7.org/fhir/uv/ips/"
-    validations:
-      required: false
-
-  - type: input
-    id: package-url
-    attributes:
-      label: Custom Package URL
-      description: |
-        Optional. A direct URL to the package `.tgz` to load, used instead of the default FHIR package registry.
-
-        Leave blank for normal packages; most IGs (including `-draft`/`-preview` versions) resolve automatically from `packages.fhir.org`.
-
-        Provide a URL only when the package is **not** on the registry, or when you must override a stale/incorrect registry copy with a specific publication build.
-      placeholder: "https://hl7.org/fhir/uv/ips/2.0.1/package.tgz"
-    validations:
-      required: false
-
-  - type: dropdown
-    id: urgency
-    attributes:
-      label: Urgency
-      description: How urgent is this request?
-      options:
-        - Low - Can wait for next scheduled release
-        - Medium - Needed within 2 weeks
-        - High - Needed within 1 week
-        - Critical - Blocking work
-    validations:
-      required: true
-
-  - type: dropdown
-    id: request-type
-    attributes:
-      label: Request Type
-      description: Is this a new IG or an update to an existing one?
-      options:
-        - New IG - Not currently on the server
-        - Update - Upgrading existing IG to new version
-        - Rollback - Revert to previous version
+      label: Version
+      description: The package version.
+      placeholder: "3.0.0-ballot2"
     validations:
       required: true
 
   - type: checkboxes
-    id: target-nodes
+    id: targets
     attributes:
-      label: Target SmileCDR Nodes
+      label: Targets
       description: |
-        Which SmileCDR nodes should this IG package be deployed to?
-
-        The `aucore` node is the **Sparked Dev FHIR Server** on
-        `smile.sparked-fhir.com`. This is not the HL7 AU reference server at `fhir.hl7.org.au`,
-        which is a separate system (see the repository Governance notes).
-
-        **Node Descriptions:**
-        - **aucore**: AU Core node of the Sparked Dev FHIR Server (`smile.sparked-fhir.com/aucore`)
-
-        The `ereq` and `hl7au` nodes were decommissioned on 2026-08-02. AU eRequesting is no
-        longer run under Sparked, so eRequesting IG releases are not deployed here.
+        Where the version should be served. A version from a source URL (below) cannot go to Inferno: its validator reads packages from packages.fhir.org only.
       options:
-        - label: aucore (Sparked dev AU Core node)
-          required: false
-  - type: textarea
-    id: test-data
+        - label: smile (the Sparked Dev FHIR Server, smile.sparked-fhir.com/aucore)
+        - label: tx-dev (the terminology server tx.dev.hl7.org.au)
+        - label: inferno-dev (staging Inferno, development.inferno.sparked-fhir.com)
+        - label: inferno (production Inferno, inferno.hl7.org.au)
+
+  - type: checkboxes
+    id: unversioned-default
     attributes:
-      label: Test Data or Examples Requirements
+      label: Unversioned default on aucore
       description: |
-        Do you need test data or specific examples loaded for this IG?
-        - How much test data? (e.g., "50 sample patients", "minimal examples")
-        - How often should it refresh?
-      placeholder: |
-        - Need latest branch of https://github.com/hl7au/au-fhir-test-data 
-        - Need /examples folder from the IPS IG
+        With the smile target only. A request for a profile without a version (`profile=<url>` with no `|<version>`) is answered with this version of the package ([ADR 0006](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/adr/0006-unversioned-defaults-on-aucore.md)). Leave it unticked to keep the current default.
+      options:
+        - label: Make this version the unversioned default on aucore
+
+  - type: input
+    id: source
+    attributes:
+      label: Package source URL
+      description: |
+        Only for a package that is not on packages.fhir.org: the https URL of its `package.tgz` on packages.fhir.org, packages2.fhir.org or hl7.org.au. Leave blank for a published package.
+      placeholder: "https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz"
     validations:
       required: false
 
-  - type: checkboxes
-    id: package-options
+  - type: input
+    id: planned
     attributes:
-      label: Package Installation Options
+      label: Planned publication date
       description: |
-        Request specific configuration for how this IG package should be loaded (leave unchecked for defaults)
-
-        **installMode**: Controls whether the package is just stored or also installed
-        - Unchecked (default): `STORE_ONLY` - Package is stored but not automatically installed
-        - Checked: `STORE_AND_INSTALL` - Package is both stored and installed
-
-        **fetchDependencies**: Controls whether to automatically fetch package dependencies
-        - Unchecked (default): `false` - Dependencies not fetched
-        - Checked: `true` - Dependencies automatically fetched
-      options:
-        - label: Request package be installed automatically (STORE_AND_INSTALL)
-        - label: Request dependencies be fetched automatically
+        Only for a version announced but not published yet: the date it is due on packages.fhir.org, as YYYY-MM-DD.
+      placeholder: "2027-03-01"
+    validations:
+      required: false
 
   - type: textarea
-    id: additional-context
+    id: notes
     attributes:
-      label: Additional Context or Acceptance Criteria
+      label: Notes
       description: |
-        Any additional context or configuration changes that might be required.
-      placeholder: |
-        Example Acceptance Criteria:
-        - Can retrieve IG resources via FHIR API
-        - StructureDefinitions validate correctly
-        - Sample test data loads without errors
-        - Documentation updated with new endpoints
-        Example additional details:
-        - New modules, endpoints or access requirements
-        - Custom packageUrl if not using packages.fhir.org
+        Anything the team should know: why you need it, the test data it needs on aucore, a deadline. The automation does not read this field.
     validations:
       required: false
 
@@ -162,8 +88,7 @@ body:
       value: |
         ---
         ### What happens next?
-        1. **Repo admins will review** this request and add implementation details
-        2. **You'll receive updates** as status labels change: `needs-review` → `approved` → `in-progress` → `deployed` (a repo admin sets `deployed` once the server has rolled and passed its checks)
-        3. **Automated PR will be created** if approved for automation
-        4. **The merge deploys it**: outside an event change freeze, Argo CD starts rolling the server within about 2 minutes of the PR merge, and the new pod installs the packages as it starts (up to 20 minutes to be ready)
-        5. **You'll be asked to verify** the deployment meets your requirements once the issue is labelled `deployed`
+        1. **A maintainer reviews the request** and adds the `ready-for-automation` label.
+        2. **The automation opens a pull request** that adds the version to `igs.yaml` and renders everything that follows from it (the Smile seed when `smile` is a target), and links it here. If the request cannot be turned into a catalogue change, it says why here instead.
+        3. **A maintainer reviews and merges the pull request.** Merging opens the version's IG Release Tracking issue. With the `smile` target the merge also deploys it: outside an event change freeze, Argo CD starts rolling the server within about 2 minutes, and the new pod installs the package as it starts (up to 20 minutes to be ready).
+        4. **You'll be asked to verify** the version once this issue is labelled `deployed`.

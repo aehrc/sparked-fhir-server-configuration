@@ -118,11 +118,11 @@ jobs:
               message += '## Next Steps for IG Release\n\n';
               message += '1. ✅ **Request received** - Your request is now in the queue\n';
               message += autoValidated
-                ? '2. 🔍 **Validation** - Automated validation will run within 1 minute\n'
-                : '2. 🔍 **Validation** - A maintainer will run the automated validation after triaging this request\n';
-              message += '3. 📋 **Admin review** - Team will review and approve if validation passes\n';
-              message += '4. 🤖 **PR auto-creation** - A pull request will be automatically generated\n';
-              message += '5. 🚀 **Deployment** - The PR merge deploys it: the server starts rolling within about 2 minutes, and the new pod takes up to 20 minutes to be ready\n';
+                ? '2. 🔍 **Preview** - A preview of the catalogue change (`igs.yaml`) will be posted here within a few minutes\n'
+                : '2. 🔍 **Preview** - A maintainer will run the catalogue change preview after triaging this request\n';
+              message += '3. 📋 **Admin review** - Team will review the request and add `ready-for-automation`\n';
+              message += '4. 🤖 **Catalogue PR** - The automation opens a pull request adding the version to the IG catalogue and links it here\n';
+              message += '5. 🚀 **Merge** - A maintainer merges it. With the `smile` target the merge deploys it: the server starts rolling within about 2 minutes, and the new pod takes up to 20 minutes to be ready\n';
               message += '6. ✅ **Verification** - You\'ll be asked to verify the deployment\n';
               message += '7. 🎉 **Complete** - You can close the issue after verification\n\n';
               message += '**Watch this issue for status updates** - Labels will change as work progresses.\n\n';
@@ -170,21 +170,21 @@ jobs:
             });
 
   # ============================================================================
-  # JOB: Validate IG release requests
+  # JOB: Preview an IG release request as a catalogue change
   # ============================================================================
+  # A dry run of what ready-for-automation would open (issue-labeled.yml,
+  # create-ig-pr): scripts/ig_request.py --dry-run checks the request, adds
+  # the entry to igs.yaml in memory, runs the catalogue checks and renders the
+  # Smile seed, and writes nothing. It reads packages.fhir.org and the
+  # request's source URL and holds no credential. On issue events it runs
+  # automatically only for issues whose author has triage access or above
+  # (author-permission job): the IG release form applies the 'ig-release'
+  # label for every author, so the label alone does not decide this. For other
+  # issues a maintainer runs the preview after triage by dispatching this
+  # workflow with the issue number and job_type=validate-ig.
   validate-ig:
-    name: Validate IG Request
+    name: Preview IG Request
     runs-on: ubuntu-latest
-    container:
-      image: python:3.12-slim
-    # This job runs a live dry-run against the server with the
-    # CSIRO_FHIR_AUTH_64 credential. On issue events it runs automatically only
-    # for issues whose author has triage access or above (author-permission
-    # job). The IG release
-    # issue form applies the 'ig-release' label for every author, so the label
-    # alone does not decide this. For other issues a maintainer runs the preview
-    # after triage by dispatching this workflow with the issue number and
-    # job_type=validate-ig.
     needs: [author-permission]
     # !cancelled(): author-permission is skipped on workflow_dispatch, and a
     # skipped need would otherwise skip this job too.
@@ -197,18 +197,26 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
 
       - name: Install dependencies
-        run: pip install -r scripts/requirements.txt
+        run: pip install --no-cache-dir -r events/requirements.txt
 
-      - name: Parse issue details
+      - name: Read the request
         id: parse
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
           script: |
+            const fs = require('fs');
             const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
             const issueNumber = context.payload.issue?.number || parseInt(process.env.ISSUE_NUMBER, 10) || null;
             const { data: issue } = await github.rest.issues.get({
@@ -216,287 +224,99 @@ jobs:
               repo: context.repo.repo,
               issue_number: issueNumber
             });
-
-            // A body with markup or a repeated field heading fails validation
-            // (form.errors joins the format errors below).
-            const form = checks.readIssueForm(issue.body);
-            const extractField = form.field;
-
-            const igName = extractField('Implementation Guide Name');
-            const igVersion = extractField('IG Version');
-            const packageId = extractField('NPM Package ID') || '';
-            const packageUrl = extractField('Custom Package URL') || '';
-
-            // Extract target nodes from checkboxes
-            const targetNodesSection = extractField('Target SmileCDR Nodes');
-            const selectedNodes = [];
-
-            if (targetNodesSection.includes('[x]') || targetNodesSection.includes('[X]')) {
-              const lines = targetNodesSection.split('\n');
-              for (const line of lines) {
-                if (line.includes('[x]') || line.includes('[X]')) {
-                  // aucore is the only node since the ereq/hl7au decommission
-                  // (2026-08-02). Issues opened before then may still tick ereq;
-                  // it is ignored rather than dispatched at a node that is gone.
-                  if (line.includes('aucore')) selectedNodes.push('aucore');
-                }
-              }
-            }
-
-            // Extract package options. Filter to checkbox lines so option 0 is
-            // always installMode and option 1 fetchDependencies, regardless of
-            // any blank lines (mirrors the create-ig-pr job).
-            const packageOptions = extractField('Package Installation Options');
-            const optionLines = packageOptions.split('\n').filter(l => l.includes('- ['));
-
-            const installModeChecked = optionLines.length > 0 && (optionLines[0].includes('[X]') || optionLines[0].includes('[x]'));
-            const installMode = installModeChecked ? 'STORE_AND_INSTALL' : 'STORE_ONLY';
-
-            const fetchDepsChecked = optionLines.length > 1 && (optionLines[1].includes('[X]') || optionLines[1].includes('[x]'));
-
-            const safeName = igName.toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')
-              .replace(/^-|-$/g, '');
-
-            const packageFileName = `package-${safeName}-${igVersion}.json`;
-
-            let finalPackageId = packageId;
-            if (!finalPackageId) {
-              finalPackageId = `hl7.fhir.${safeName}`;
-            }
-
             core.setOutput('issue_number', issueNumber);
-            core.setOutput('ig_name', igName);
-            core.setOutput('ig_version', igVersion);
-            core.setOutput('package_id', finalPackageId);
-            core.setOutput('package_id_provided', packageId ? 'true' : 'false');
-            core.setOutput('package_url', packageUrl);
-            core.setOutput('install_mode', installMode);
-            core.setOutput('fetch_dependencies', fetchDepsChecked);
-            core.setOutput('package_file_name', packageFileName);
-            core.setOutput('selected_nodes', selectedNodes.join(','));
-            core.setOutput('selected_nodes_count', selectedNodes.length);
 
-            const formatErrors = [...form.errors, ...checks.checkIgRequest({ igName, igVersion, packageId, packageUrl })];
-            core.setOutput('format_errors', formatErrors.map(e => `- ${e}`).join('\n'));
+            const { errors, request } = checks.readIgRequest(issue.body);
+            if (errors.length) {
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/errors.txt`, errors.join('\n'));
+              core.setOutput('read', 'false');
+              return;
+            }
+            fs.writeFileSync(`${process.env.RUNNER_TEMP}/request.json`,
+              JSON.stringify({ issue: issueNumber, issue_url: issue.html_url, ...request }, null, 2));
+            core.setOutput('read', 'true');
 
-      - name: Validate required fields
-        id: validate
-        shell: bash
-        env:
-          IG_NAME: ${{ steps.parse.outputs.ig_name }}
-          IG_VERSION: ${{ steps.parse.outputs.ig_version }}
-          NODES_COUNT: ${{ steps.parse.outputs.selected_nodes_count }}
-          FORMAT_ERRORS: ${{ steps.parse.outputs.format_errors }}
-        run: |
-          ERRORS=()
-
-          if [ -z "$IG_NAME" ]; then
-            ERRORS+=("- IG Name is required")
-          fi
-
-          if [ -z "$IG_VERSION" ]; then
-            ERRORS+=("- IG Version is required")
-          fi
-
-          if [ "$NODES_COUNT" = "0" ]; then
-            ERRORS+=("- At least one target node must be selected")
-          fi
-
-          # Fields that are present but not in the expected format
-          # (scripts/issue_field_checks.js).
-          if [ -n "$FORMAT_ERRORS" ]; then
-            ERRORS+=("$FORMAT_ERRORS")
-          fi
-
-          if [ "${#ERRORS[@]}" -gt 0 ]; then
-            echo "validation_passed=false" >> "$GITHUB_OUTPUT"
-            printf '%s\n' "${ERRORS[@]}" > validation_errors.txt
-          else
-            echo "validation_passed=true" >> "$GITHUB_OUTPUT"
-            echo "All required fields present" > validation_errors.txt
-          fi
-
-      - name: Run dry-run preview
-        if: steps.validate.outputs.validation_passed == 'true'
+      # Exit 0: the PR would open; 2: refused (reasons in errors.txt); any
+      # other: the preview itself failed.
+      - name: Dry run
         id: dryrun
-        shell: bash
-        env:
-          SMILECDR_BASE_URL: https://smile.sparked-fhir.com
-          SMILECDR_AUTH_BASIC: ${{ secrets.CSIRO_FHIR_AUTH_64 }}
-          NODES: ${{ steps.parse.outputs.selected_nodes }}
-          PACKAGE_NAME: ${{ steps.parse.outputs.package_id }}
-          PACKAGE_VERSION: ${{ steps.parse.outputs.ig_version }}
-          PACKAGE_URL: ${{ steps.parse.outputs.package_url }}
-          INSTALL_MODE: ${{ steps.parse.outputs.install_mode }}
-          FETCH_DEPENDENCIES: ${{ steps.parse.outputs.fetch_dependencies }}
+        if: steps.parse.outputs.read == 'true'
         run: |
-          echo "Running dry-run for package: $PACKAGE_NAME@$PACKAGE_VERSION"
-          echo "Target nodes: $NODES"
+          set +e
+          python scripts/ig_request.py "$RUNNER_TEMP/request.json" --dry-run \
+            --errors "$RUNNER_TEMP/errors.txt" > "$RUNNER_TEMP/preview.md"
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/preview.md"
 
-          # Build the package JSON with json.dumps so each field is encoded as
-          # a JSON string whatever characters it holds.
-          CUSTOM_PACKAGE=$(python - <<'PY'
-          import json, os
-          pkg = {
-              "name": os.environ["PACKAGE_NAME"],
-              "version": os.environ["PACKAGE_VERSION"],
-              "installMode": os.environ["INSTALL_MODE"],
-              "fetchDependencies": os.environ["FETCH_DEPENDENCIES"] == "true",
-          }
-          if os.environ.get("PACKAGE_URL"):
-              pkg["packageUrl"] = os.environ["PACKAGE_URL"]
-          print(json.dumps([pkg]))
-          PY
-          )
-
-          python scripts/sync_packages.py \
-            --nodes "$NODES" \
-            --source custom \
-            --packages "$CUSTOM_PACKAGE" \
-            --dry-run \
-            2>&1 | tee dryrun_output.txt
-
-          EXIT_CODE=${PIPESTATUS[0]}
-          echo "dryrun_exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
-
-      - name: Generate preview comment
-        if: always()
+      - name: Post the preview
+        if: always() && steps.parse.outputs.issue_number
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.parse.outputs.issue_number }}
-          VALIDATION_PASSED: ${{ steps.validate.outputs.validation_passed }}
-          DRYRUN_EXIT_CODE: ${{ steps.dryrun.outputs.dryrun_exit_code }}
-          IG_NAME: ${{ steps.parse.outputs.ig_name }}
-          IG_VERSION: ${{ steps.parse.outputs.ig_version }}
-          PACKAGE_ID: ${{ steps.parse.outputs.package_id }}
-          PACKAGE_ID_PROVIDED: ${{ steps.parse.outputs.package_id_provided }}
-          INSTALL_MODE: ${{ steps.parse.outputs.install_mode }}
-          FETCH_DEPENDENCIES: ${{ steps.parse.outputs.fetch_dependencies }}
-          SELECTED_NODES: ${{ steps.parse.outputs.selected_nodes }}
-          PACKAGE_URL: ${{ steps.parse.outputs.package_url }}
+          EXIT_CODE: ${{ steps.dryrun.outputs.exit_code }}
         with:
           script: |
             const fs = require('fs');
-            const env = process.env;
-            const issueNumber = parseInt(env.ISSUE_NUMBER, 10);
-            const validationPassed = env.VALIDATION_PASSED === 'true';
-            const dryrunExitCode = env.DRYRUN_EXIT_CODE || '';
-            // Edits re-run validation automatically only on the issue-event
+            const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+            const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
+            const read = (name) => {
+              const file = `${process.env.RUNNER_TEMP}/${name}`;
+              return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+            };
+            const errors = read('errors.txt').split('\n').filter(Boolean);
+            const passed = process.env.EXIT_CODE === '0';
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+            // Edits re-run the preview automatically only on the issue-event
             // path; a dispatched run is repeated by a maintainer.
             const rerunNote = context.eventName === 'issues'
-              ? 'Validation will run automatically after editing'
-              : 'Ask a maintainer to re-run validation after editing';
+              ? 'The preview runs again when the issue is edited.'
+              : 'Ask a maintainer to run the preview again after editing.';
 
             let comment = '## Automated Validation & Preview\n\n';
-
-            if (!validationPassed) {
-              comment += '### Validation Failed\n\n';
-              comment += 'Please fix the following issues:\n\n';
-              const errors = fs.readFileSync('validation_errors.txt', 'utf8');
-              comment += errors;
-              comment += '\n\n---\n';
-              comment += `Update the issue with the required information. ${rerunNote}.\n`;
+            if (passed) {
+              comment += '### The catalogue change\n\n';
+              comment += 'With the `ready-for-automation` label, the automation would open a pull request with the change below. Nothing has been written yet.\n\n';
+              let preview = read('preview.md');
+              if (preview.length > 50000) preview = `${preview.slice(0, 50000)}\n[output truncated]`;
+              comment += `${checks.fenced(preview)}\n`;
+            } else if (errors.length) {
+              comment += '### The request cannot be turned into a catalogue change\n\n';
+              comment += `${checks.fieldErrorsBlock(errors)}\n\n`;
+              comment += `Edit the issue to correct it. ${rerunNote}\n`;
             } else {
-              comment += '### Validation Passed\n\n';
-              comment += '**IG Details:**\n';
-              comment += `- **Name**: ${env.IG_NAME}\n`;
-              comment += `- **Version**: ${env.IG_VERSION}\n`;
-              comment += `- **Package ID**: ${env.PACKAGE_ID}`;
-
-              if (env.PACKAGE_ID_PROVIDED === 'false') {
-                comment += ' *(auto-generated - please verify)*';
-              }
-              comment += '\n';
-              comment += `- **Install Mode**: ${env.INSTALL_MODE}\n`;
-              comment += `- **Fetch Dependencies**: ${env.FETCH_DEPENDENCIES}\n`;
-              comment += `- **Target Nodes**: ${env.SELECTED_NODES}\n`;
-
-              const previewPackageUrl = env.PACKAGE_URL;
-              if (previewPackageUrl) {
-                comment += `- **Custom Package URL**: ${previewPackageUrl}\n`;
-              }
-
-              comment += '\n### Dry-Run Preview\n\n';
-
-              if (dryrunExitCode === '0') {
-                comment += '**Dry-run completed successfully!**\n\n';
-              } else {
-                comment += '**Dry-run encountered issues** (this may be expected if testing connectivity)\n\n';
-              }
-
-              comment += '<details>\n';
-              comment += '<summary>Click to view detailed dry-run output</summary>\n\n';
-              comment += '```\n';
-
-              try {
-                const dryrunOutput = fs.readFileSync('dryrun_output.txt', 'utf8');
-                const maxLength = 50000;
-                if (dryrunOutput.length > maxLength) {
-                  comment += dryrunOutput.substring(0, maxLength);
-                  comment += '\n\n... (output truncated due to length)\n';
-                } else {
-                  comment += dryrunOutput;
-                }
-              } catch (e) {
-                comment += 'No dry-run output available\n';
-              }
-
-              comment += '```\n';
-              comment += '</details>\n\n';
-
-              comment += '---\n\n';
-              comment += '### Next Steps\n\n';
-              comment += 'If everything looks correct:\n\n';
-              comment += '1. Review the dry-run output above\n';
-              comment += '2. Verify the package ID is correct\n';
-              comment += '3. Add the `ready-for-automation` label to trigger PR creation\n\n';
-              comment += 'If changes are needed:\n\n';
-              comment += '- Edit the issue to update fields\n';
-              comment += `- ${rerunNote}\n`;
+              comment += `### The preview did not run\n\nThe [workflow run](${runUrl}) has the details. ${rerunNote}\n`;
             }
+            comment += `\n---\n*Previewed: ${new Date().toISOString()}*`;
 
-            comment += '\n\n---\n';
-            comment += `*Last validated: ${new Date().toISOString()}*`;
-
-            // Find and delete previous validation comments
-            const { data: comments } = await github.rest.issues.listComments({
+            // Replace the previous preview.
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: issueNumber
+              issue_number: issueNumber,
+              per_page: 100
             });
-
-            for (const prevComment of comments) {
-              if (prevComment.user.type === 'Bot' &&
-                  prevComment.body.includes('Automated Validation & Preview')) {
+            for (const prev of comments) {
+              if (prev.user.type === 'Bot' && prev.body.includes('Automated Validation & Preview')) {
                 await github.rest.issues.deleteComment({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  comment_id: prevComment.id
+                  comment_id: prev.id
                 });
               }
             }
-
-            // Post new comment
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
               body: comment
             });
-
-            // Update labels based on validation
-            if (validationPassed) {
-              try {
-                await github.rest.issues.removeLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: issueNumber,
-                  name: 'needs-review'
-                });
-              } catch (e) {
-                // Label might not exist
-              }
+            if (passed) {
+              await github.rest.issues.removeLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                name: 'needs-review'
+              }).catch(() => {});
             }
 
   # ============================================================================

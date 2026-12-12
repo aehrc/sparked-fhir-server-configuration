@@ -44,46 +44,58 @@ permissions:
 
 jobs:
   # ============================================================================
-  # JOB: Generate IG Release PR
+  # JOB: Open the IG catalogue PR for an IG Release request
   # ============================================================================
+  # The slim request form (01, ADR 0005): a maintainer's ready-for-automation
+  # label turns the request into one PR that adds the version to igs.yaml and
+  # carries everything rendered from it (igs.json, and the Smile seed when
+  # smile is a target), all by scripts/ig_request.py. Hosted runner, no Smile
+  # credential: nothing here talks to a server. It merges nothing; a
+  # maintainer reviews and merges the PR. The PR is opened with GITHUB_TOKEN,
+  # so its checks run once someone closes and reopens it (the PR body says so).
   create-ig-pr:
-    name: Generate IG Release PR
+    name: Open IG catalogue PR
     runs-on: ubuntu-latest
     permissions:
-      contents: write # push the release branch
+      contents: write # push the request branch
       pull-requests: write # open and label the PR
       issues: write # comment on and label the issue
-    container:
-      image: python:3.12-slim
     if: |
       (github.event_name == 'issues' && github.event.label.name == 'ready-for-automation' && contains(github.event.issue.labels.*.name, 'ig-release')) ||
       (github.event_name == 'workflow_dispatch' && inputs.job_type == 'create-ig-pr')
+    concurrency:
+      group: ig-request-${{ github.event.issue.number || inputs.issue_number }}
+      cancel-in-progress: false
+    env:
+      BOT_NAME: github-actions[bot]
+      BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
 
     steps:
-      - name: Install system dependencies
-        run: |
-          apt-get update
-          apt-get install -y git jq curl
-          curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg 2>/dev/null
-          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
-          apt-get update
-          apt-get install -y gh
-
+      # main, whatever ref a dispatch names: the PR adds to main's catalogue.
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
 
       - name: Install dependencies
-        run: pip install -r scripts/requirements.txt
+        run: pip install --no-cache-dir -r events/requirements.txt
 
-      - name: Get issue details
+      - name: Read the request
         id: issue
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
           script: |
+            const fs = require('fs');
             const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
             const issueNumber = context.payload.issue?.number || parseInt(process.env.ISSUE_NUMBER, 10) || null;
+            core.setOutput('issue_number', issueNumber);
             // On an issue event, use the issue as it was when the label was
             // applied, so the automation acts on the fields the maintainer
             // reviewed. A later edit needs the label applied again.
@@ -95,341 +107,118 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            core.setOutput('issue_number', issueNumber);
-            // Fields the requester can correct. The failure step posts these
-            // lines on the issue, so the requester sees what to change.
-            const refuse = (lines) => {
-              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
-              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
-            };
-
-            // A body with markup or a repeated field heading is not read.
-            const form = checks.readIssueForm(issue.body);
-            if (form.errors.length) {
-              refuse(form.errors);
+            // Fail-closed: markup, a repeated heading or a field not in the
+            // form's shape stops the run, and the failure step posts the
+            // reasons on the issue.
+            const { errors, request } = checks.readIgRequest(issue.body);
+            if (errors.length) {
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, errors.join('\n'));
+              core.setFailed(`The request is not in the expected format:\n- ${errors.join('\n- ')}`);
               return;
             }
-            const extractField = form.field;
+            fs.writeFileSync(`${process.env.RUNNER_TEMP}/request.json`,
+              JSON.stringify({ issue: issueNumber, issue_url: issue.html_url, ...request }, null, 2));
 
-            const igName = extractField('Implementation Guide Name');
-            const igVersion = extractField('IG Version');
-            const packageId = extractField('NPM Package ID') || '';
-            const packageUrl = extractField('Custom Package URL') || '';
-            const requestType = extractField('Request Type');
-
-            // Extract target nodes from checkboxes
-            const targetNodesSection = extractField('Target SmileCDR Nodes');
-            const selectedNodes = [];
-
-            if (targetNodesSection.includes('[x]') || targetNodesSection.includes('[X]')) {
-              const lines = targetNodesSection.split('\n');
-              for (const line of lines) {
-                if (line.includes('[x]') || line.includes('[X]')) {
-                  // aucore is the only node since the ereq/hl7au decommission
-                  // (2026-08-02). Issues opened before then may still tick ereq;
-                  // it is ignored rather than dispatched at a node that is gone.
-                  if (line.includes('aucore')) selectedNodes.push('aucore');
-                }
-              }
-            }
-
-            // Extract package options from checkboxes. Parse per-line so the two
-            // options are read independently: line 0 = installMode,
-            // line 1 = fetchDependencies (matches the validate-ig job).
-            const packageOptions = extractField('Package Installation Options');
-            const optionLines = packageOptions.split('\n').filter(l => l.includes('- ['));
-
-            const installModeChecked = optionLines.length > 0 && (optionLines[0].includes('[X]') || optionLines[0].includes('[x]'));
-            const installMode = installModeChecked ? 'STORE_AND_INSTALL' : 'STORE_ONLY';
-
-            const fetchDependencies = optionLines.length > 1 && (optionLines[1].includes('[X]') || optionLines[1].includes('[x]'));
-
-            const safeName = igName.toLowerCase()
-              .replace(/[^a-z0-9]+/g, '-')
-              .replace(/^-|-$/g, '');
-
-            const branchName = `ig-release/issue-${issueNumber}-${safeName}-${igVersion}`;
-            const packageFileName = `package-${safeName}-${igVersion}.json`;
-
-            core.setOutput('issue_number', issueNumber);
-            core.setOutput('ig_name', igName);
-            core.setOutput('ig_version', igVersion);
-            core.setOutput('package_id', packageId);
-            core.setOutput('package_url', packageUrl);
-            core.setOutput('request_type', requestType);
-            core.setOutput('install_mode', installMode);
-            core.setOutput('fetch_dependencies', fetchDependencies);
-            core.setOutput('branch_name', branchName);
-            core.setOutput('package_file_name', packageFileName);
-            core.setOutput('safe_name', safeName);
-            core.setOutput('selected_nodes', selectedNodes.join(','));
-            core.setOutput('selected_nodes_count', selectedNodes.length);
-
-            if (!igName || !igVersion) {
-              core.setFailed('Missing required fields: IG Name or Version');
-              return;
-            }
-
-            if (selectedNodes.length === 0) {
-              core.setFailed('No target nodes selected');
-              return;
-            }
-
-            const formatErrors = checks.checkIgRequest({ igName, igVersion, packageId, packageUrl });
-            if (formatErrors.length) {
-              refuse(formatErrors);
-              return;
-            }
-
-      - name: Check if required fields present
-        if: steps.issue.outputs.ig_name == '' || steps.issue.outputs.ig_version == ''
+      # Exit 2: refused, with the reasons in issue-field-errors for the
+      # failure step. Writes igs.yaml, igs.json and, with the smile target,
+      # the Smile seed, and lists them in paths.txt.
+      - name: Build the catalogue change
+        id: build
         run: |
-          echo "::error::Missing required fields in issue"
-          gh issue comment "$ISSUE_NUMBER" --body "**Automation Failed**
+          python scripts/ig_request.py "$RUNNER_TEMP/request.json" \
+            --body "$RUNNER_TEMP/body.md" \
+            --paths "$RUNNER_TEMP/paths.txt" \
+            --errors "$RUNNER_TEMP/issue-field-errors" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
-          Missing required information:
-          - IG Name: $IG_NAME
-          - IG Version: $IG_VERSION
+      - name: Check the catalogue and the Smile seed
+        run: |
+          python scripts/ig_catalogue.py --check
+          python scripts/smile_seed.py --check
 
-          Please ensure these fields are filled in the issue and try again."
-          gh issue edit "$ISSUE_NUMBER" --add-label "needs-manual-intervention" --remove-label "ready-for-automation"
-          exit 1
+      - name: Commit and push the branch
+        id: push
         env:
-          GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-          IG_NAME: ${{ steps.issue.outputs.ig_name }}
-          IG_VERSION: ${{ steps.issue.outputs.ig_version }}
-
-      - name: Create branch
-        env:
-          BRANCH_NAME: ${{ steps.issue.outputs.branch_name }}
+          TITLE: ${{ steps.build.outputs.title }}
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH_NAME"
-
-      - name: Apply IG release across config files
-        id: apply
-        env:
-          PACKAGE_ID: ${{ steps.issue.outputs.package_id }}
-          SAFE_NAME: ${{ steps.issue.outputs.safe_name }}
-          IG_VERSION: ${{ steps.issue.outputs.ig_version }}
-          IG_NAME: ${{ steps.issue.outputs.ig_name }}
-          SELECTED_NODES: ${{ steps.issue.outputs.selected_nodes }}
-          INSTALL_MODE: ${{ steps.issue.outputs.install_mode }}
-          FETCH_DEPENDENCIES: ${{ steps.issue.outputs.fetch_dependencies }}
-          PACKAGE_URL: ${{ steps.issue.outputs.package_url }}
-        run: |
-          if [ -z "$PACKAGE_ID" ]; then
-            PACKAGE_ID="hl7.fhir.$SAFE_NAME"
-            echo "No package ID provided, using generated: $PACKAGE_ID"
+          branch="ig-request/issue-$ISSUE_NUMBER"
+          # One branch per issue. An earlier run's branch is never overwritten:
+          # a maintainer may have pushed to it.
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "The branch $branch exists already, from an earlier run for this issue. Merge or close its pull request and delete the branch, then apply ready-for-automation again." \
+              > "$RUNNER_TEMP/issue-field-errors"
+            echo "::error::branch $branch exists already"
+            exit 1
           fi
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          git checkout -b "$branch"
+          mapfile -t paths < "$RUNNER_TEMP/paths.txt"
+          git add -A -- "${paths[@]}"
+          git status --short
+          git commit --quiet -m "$TITLE" \
+            -m "Requested in #$ISSUE_NUMBER. Rendered from the IG Release request by scripts/ig_request.py."
+          git push origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
-          python scripts/apply_ig_release.py \
-            --package-id "$PACKAGE_ID" \
-            --version "$IG_VERSION" \
-            --ig-name "$IG_NAME" \
-            --nodes "$SELECTED_NODES" \
-            --install-mode "$INSTALL_MODE" \
-            --fetch-dependencies "$FETCH_DEPENDENCIES" \
-            --package-url "$PACKAGE_URL" \
-            --github-output "$GITHUB_OUTPUT"
-
-          echo "--- generated package file ---"
-          jq empty "smile/module-config/packages/$(grep '^package_file_name=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
-
-      - name: Commit changes
-        env:
-          PACKAGE_FILE_NAME: ${{ steps.apply.outputs.package_file_name }}
-          ORPHANED_FILES: ${{ steps.apply.outputs.orphaned_files }}
-          IG_NAME: ${{ steps.issue.outputs.ig_name }}
-          IG_VERSION: ${{ steps.issue.outputs.ig_version }}
-          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-          SELECTED_NODES: ${{ steps.issue.outputs.selected_nodes }}
-        run: |
-          # -A stages modifications, additions AND deletions (superseded files)
-          git add -A \
-            smile/module-config/packages \
-            smile/module-config/simplified-multinode.yaml \
-            smile/module-config/values-common.yaml \
-            smile/terraform/main.tf
-
-          REMOVED_LINE=""
-          if [ -n "$ORPHANED_FILES" ]; then
-            REMOVED_LINE="- Removed superseded package file(s): $ORPHANED_FILES"
-          fi
-
-          git commit -m "Add $IG_NAME $IG_VERSION
-
-          Auto-generated from issue #$ISSUE_NUMBER
-
-          Changes:
-          - Created smile/module-config/packages/$PACKAGE_FILE_NAME
-          - Updated simplified-multinode.yaml for nodes: $SELECTED_NODES (replacing any prior version in place)
-          - Updated values-common.yaml mappedFiles section
-          - Updated smile/terraform/main.tf to reference new package
-          $REMOVED_LINE
-
-          Implements: #$ISSUE_NUMBER"
-
-      - name: Push branch
-        env:
-          BRANCH_NAME: ${{ steps.issue.outputs.branch_name }}
-        run: |
-          git push origin "$BRANCH_NAME"
-
-      - name: Create Pull Request
+      - name: Open the pull request
         id: create_pr
         env:
-          IG_NAME: ${{ steps.issue.outputs.ig_name }}
-          IG_VERSION: ${{ steps.issue.outputs.ig_version }}
-          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-          PACKAGE_ID: ${{ steps.issue.outputs.package_id }}
-          REQUEST_TYPE: ${{ steps.issue.outputs.request_type }}
-          PACKAGE_FILE_NAME: ${{ steps.apply.outputs.package_file_name }}
-          BRANCH_NAME: ${{ steps.issue.outputs.branch_name }}
-          SELECTED_NODES: ${{ steps.issue.outputs.selected_nodes }}
+          TITLE: ${{ steps.build.outputs.title }}
+          BRANCH: ${{ steps.push.outputs.branch }}
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            const igName = process.env.IG_NAME;
-            const igVersion = process.env.IG_VERSION;
-            const issueNumber = process.env.ISSUE_NUMBER;
-            const packageId = process.env.PACKAGE_ID || 'Auto-generated';
-            const requestType = process.env.REQUEST_TYPE;
-            const packageFileName = process.env.PACKAGE_FILE_NAME;
-            const branchName = process.env.BRANCH_NAME;
-            const selectedNodes = process.env.SELECTED_NODES;
-
+            const fs = require('fs');
             const { data: pr } = await github.rest.pulls.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `Add ${igName} ${igVersion} to ${selectedNodes} (Issue #${issueNumber})`,
-              head: branchName,
+              title: process.env.TITLE,
+              head: process.env.BRANCH,
               base: 'main',
-              body: `## Auto-generated IG Release PR
-
-            This PR was automatically generated from user request in issue #${issueNumber}.
-
-            ### User Request Summary
-            - **IG Name**: ${igName}
-            - **Version**: ${igVersion}
-            - **Package ID**: ${packageId}
-            - **Request Type**: ${requestType}
-            - **Requested Nodes**: ${selectedNodes}
-
-            ### Changes Made (Auto-generated)
-            - Created \`smile/module-config/packages/${packageFileName}\`
-            - Updated \`simplified-multinode.yaml\` for nodes: ${selectedNodes}
-            - Updated \`values-common.yaml\` mappedFiles section
-            - Updated \`smile/terraform/main.tf\` to reference new package
-
-            ### Admin Review Checklist
-            Please verify before approving:
-            - [ ] Package ID is correct (auto-detected, may need correction)
-            - [ ] Version is correct
-            - [ ] Target nodes match user requirements: ${selectedNodes}
-            - [ ] installMode is appropriate
-            - [ ] fetchDependencies setting is appropriate
-            - [ ] Business justification is acceptable
-            - [ ] Acceptance criteria are clear
-            - [ ] Terraform plan looks good
-
-            ### Post-Merge Actions
-            After merging this PR:
-            1. **The merge deploys it**: outside an event change freeze, Argo CD rolls Smile within about 2 minutes and the new pod installs the packages from its seed config (up to 20 minutes to be ready)
-            2. **After the roll**, an admin runs the step 2.4 checks, including a Re/load IG Packages dry run (read-only, package_source config), runs it live (without issue_number) only if that dry run shows a missing version, and labels issue #${issueNumber} \`deployed\` (docs/runbooks/ig-release.md, step 2.4)
-            3. **Requester will be notified** about deployment
-            4. **Requester will verify** deployment meets acceptance criteria
-            5. **Issue will be closed** once verified
-
-            ### Rollback Plan
-            If issues occur after merge (docs/runbooks/ig-release.md, section 9):
-            1. Revert this PR and merge the revert outside an event freeze: the \`smilecdr\` Application in Argo CD syncs it automatically and rolls Smile (docs/sparkey-deploy-runbook.md, section A). In a freeze, only for an emergency, with a manual sync
-            2. Wait for the roll and run the step 2.4 checks
-            3. Then run Re/load IG Packages with package_source config, dry run first, and live only if the dry run would still uninstall this PR's version
-            4. Check versioned \`$validate\` against the previous version and run the smoke tests
-            5. Update issue #${issueNumber} with rollback status
-
-            ---
-            Related to #${issueNumber}
-
-            > **Note**: This issue will remain open for verification after deployment.
-
-            This PR was automatically generated by the [IG Release workflow](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID})
-            `
+              body: fs.readFileSync(`${process.env.RUNNER_TEMP}/body.md`, 'utf8')
             });
-
+            // pr-merged.yml posts the deployment notice on the issue for a PR with this label.
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: ['auto-pr-created']
+            });
             core.setOutput('pr_number', pr.number);
             core.setOutput('pr_url', pr.html_url);
 
-      - name: Update issue with PR link
+      - name: Link the pull request from the issue
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-          PR_NUMBER: ${{ steps.create_pr.outputs.pr_number }}
           PR_URL: ${{ steps.create_pr.outputs.pr_url }}
-          PACKAGE_FILE_NAME: ${{ steps.apply.outputs.package_file_name }}
-          PACKAGE_ID: ${{ steps.issue.outputs.package_id }}
-          IG_VERSION: ${{ steps.issue.outputs.ig_version }}
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            const issueNumber = parseInt(process.env.ISSUE_NUMBER);
-            const prNumber = process.env.PR_NUMBER;
-            const prUrl = process.env.PR_URL;
-            const packageFileName = process.env.PACKAGE_FILE_NAME;
-            const packageId = process.env.PACKAGE_ID || 'Auto-generated - please verify!';
-            const igVersion = process.env.IG_VERSION;
-
+            const fs = require('fs');
+            const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
+            const paths = fs.readFileSync(`${process.env.RUNNER_TEMP}/paths.txt`, 'utf8').split('\n').filter(Boolean);
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: `**Your Request is Being Processed**
-
-            A Pull Request has been automatically generated for your IG release request:
-
-            **PR #${prNumber}**: ${prUrl}
-
-            ### What was generated:
-            - Package file: \`smile/module-config/packages/${packageFileName}\`
-            - Updated: \`simplified-multinode.yaml\` for requested nodes
-            - Updated: \`values-common.yaml\` mappedFiles section
-            - Updated: \`smile/terraform/main.tf\`
-
-            ### Next Steps:
-            1. **Repo admins will review** the generated configuration
-            2. **Admins will verify** package ID and version are correct
-            3. **Once approved and merged**, you'll be notified about deployment
-            4. **You'll be asked to verify** the deployment meets your requirements
-
-            ### Auto-detected Configuration:
-            - Package ID: **${packageId}**
-            - Version: **${igVersion}**
-
-            If you notice any issues with the auto-detected values, please comment on the PR!
-            `
+              body: [
+                '**IG catalogue pull request opened**',
+                '',
+                `${process.env.PR_URL} adds the requested version to the IG catalogue (\`igs.yaml\`). It changes:`,
+                '',
+                ...paths.map(p => `- \`${p}\``),
+                '',
+                'A maintainer reviews and merges it. Merging opens the version\'s IG Release Tracking issue; with the `smile` target it also rolls the Sparked Dev FHIR Server. Comment on the pull request if anything in it does not match your request.',
+              ].join('\n')
             });
-
-            // Update labels on the issue
-            const issueLabels = ['auto-pr-created', 'in-progress'];
-            const prLabels = ['auto-pr-created'];
-
             await github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              labels: issueLabels
+              labels: ['auto-pr-created', 'in-progress']
             });
-
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              labels: prLabels
-            });
-
             await github.rest.issues.removeLabel({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -438,55 +227,52 @@ jobs:
             }).catch(() => {});
 
       - name: Handle failure
-        if: failure()
+        if: failure() && steps.issue.outputs.issue_number
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
-            const issueNumber = parseInt(process.env.ISSUE_NUMBER);
+            const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+            const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
 
-            // Fields the requester can correct, written by the issue step.
-            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
-            const fieldErrors = fs.existsSync(fieldErrorsFile)
-              ? fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean)
+            // The reasons the request was refused, written by the read step,
+            // scripts/ig_request.py or the push step. Values in them are
+            // clipped, and the block is fenced and capped.
+            const errorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            const reasons = fs.existsSync(errorsFile)
+              ? fs.readFileSync(errorsFile, 'utf8').split('\n').filter(Boolean)
               : [];
-            const fieldErrorsComment = () => [
-              '**Automated PR Generation Not Run**',
-              '',
-              'Some fields of this issue are not in the expected format:',
-              '',
-              require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`).fieldErrorsBlock(fieldErrors),
-              '',
-              'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
-            ].join('\n');
+            const body = reasons.length
+              ? [
+                  '**IG catalogue pull request not opened**',
+                  '',
+                  'The request could not be turned into a catalogue change:',
+                  '',
+                  checks.fieldErrorsBlock(reasons),
+                  '',
+                  'Edit the issue to correct the request, or a maintainer makes the change by hand. A maintainer then applies the `ready-for-automation` label again.',
+                ].join('\n')
+              : [
+                  '**IG catalogue pull request not opened**',
+                  '',
+                  `The automation stopped with an error; the [workflow run](${runUrl}) has the details. A maintainer will look at this request.`,
+                ].join('\n');
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: fieldErrors.length ? fieldErrorsComment() : `**Automated PR Generation Failed**
-
-            The automation encountered an error while trying to generate the PR.
-
-            **Error details**: Check the [workflow run](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}) for details.
-
-            **Next steps**:
-            - A maintainer will review this issue manually
-            - The PR will be created manually instead
-
-            This issue has been labeled \`needs-manual-intervention\`.
-            `
+              body
             });
-
             await github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
               labels: ['needs-manual-intervention']
             });
-
             await github.rest.issues.removeLabel({
               owner: context.repo.owner,
               repo: context.repo.repo,
