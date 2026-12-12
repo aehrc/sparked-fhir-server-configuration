@@ -111,7 +111,7 @@ class Http:
         self.package_api = package_api.rstrip("/") if package_api else None
 
     def _request(self, method: str, path: str, body: dict | list | None = None, headers: dict | None = None,
-                 content_type: str = "application/fhir+json") -> dict:
+                 content_type: str = "application/fhir+json", parse: bool = True) -> dict:
         h = {"Accept": "application/fhir+json", "User-Agent": USER_AGENT}
         if body is not None:
             h["Content-Type"] = content_type
@@ -128,7 +128,7 @@ class Http:
             try:
                 with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https base)
                     raw = resp.read()
-                return json.loads(raw) if raw else {}
+                return json.loads(raw) if raw and parse else {}
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt == attempts - 1:
                     detail = e.read()[:500].decode(errors="replace")
@@ -157,8 +157,9 @@ class Http:
         if not self.package_api:
             raise RuntimeError("no package API to clear the validator cache with (--package-api)")
         spec = {"name": name, "version": version, "installMode": "STORE_ONLY", "fetchDependencies": False}
+        # Only the status matters; the body is not read (sync_packages.py does not either).
         self._request("PUT", f"{self.package_api}/write/install/by-spec", spec,
-                      {"Accept": "application/json"}, content_type="application/json")
+                      {"Accept": "application/json"}, content_type="application/json", parse=False)
 
     def patch(self, rtype: str, rid: str, ops: list[dict], headers: dict | None = None) -> dict:
         return self._request("PATCH", f"/{rtype}/{urllib.parse.quote(rid, safe='')}", ops, headers,
@@ -356,7 +357,11 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
         # The probe resource of a package lands early in its install.
         sleep(settle)
     failed: list[str] = []
-    resaved = 0
+    # The package of a resource the run tried to re-save: its copy was on the
+    # server, so the package is installed and the no-op install below stores
+    # nothing. Counted on attempts, not successes: a patch whose answer was
+    # lost may still have landed and changed what the validator should see.
+    resaved_from: str | None = None
     for n in range(1, rounds + 1):
         stale, missing = report(check(http, items), log)
         if not stale and not missing:
@@ -368,7 +373,7 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
             log(f"round {n}: re-saving {len(stale)} resources")
             with ThreadPoolExecutor(WORKERS) as pool:
                 failed = [msg for msg in pool.map(lambda f: try_resave(http, f), stale) if msg]
-            resaved += len(stale) - len(failed)
+            resaved_from = resaved_from or stale[0].canonical.package
             for msg in failed:
                 log(f"  re-save failed: {msg}")
         if n < rounds:
@@ -377,16 +382,19 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
     else:
         stale, missing = report(check(http, items), log)
     cleared = True
-    if resaved:
+    if resaved_from:
         # The validator still holds the versions it resolved before the re-save.
-        e = entries[0]
+        name, version = resaved_from.split("#", 1)
         try:
-            http.clear_validation_cache(e["package"], e["version"])
-            log(f"validator cache cleared (no-op STORE_ONLY install of {cat.entry_ref(e)})")
+            http.clear_validation_cache(name, version)
+            log(f"validator cache cleared (no-op STORE_ONLY install of {resaved_from})")
         except Exception as err:  # noqa: BLE001 (report it; the run then fails)
             cleared = False
+            # A later run that finds nothing to re-save does not clear, so say how to do it by hand.
             log(f"could not clear the validator cache, so $validate may still answer with the older "
-                f"version until a package install or a restart: {type(err).__name__}: {err}")
+                f"version: {type(err).__name__}: {err}. Clear it with a reload-ig-config run of "
+                f"{resaved_from} as a custom STORE_ONLY package with force_reinstall and skip_uninstall, "
+                f"or restart the node")
     if not seeded:
         log("the seed wait timed out, so a package may not have installed; see the lines above")
     return 0 if seeded and cleared and not stale and not missing else 1
@@ -398,6 +406,12 @@ def try_resave(http: Http, f: Finding) -> str | None:
         return None
     except Exception as e:  # noqa: BLE001 (report it and carry on with the rest)
         return f"{f.canonical.label()}: {type(e).__name__}: {e}"
+
+
+def package_api_for(fhir_base: str, explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    return DEFAULT_PACKAGE_API if fhir_base.rstrip("/") == DEFAULT_FHIR_BASE else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -415,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, url in (("--fhir-base", args.fhir_base), ("--package-api", args.package_api or "https://")):
         if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
             parser.error(f"{name} must be https (or a local test server)")
-    package_api = args.package_api or (DEFAULT_PACKAGE_API if args.fhir_base == DEFAULT_FHIR_BASE else None)
+    package_api = package_api_for(args.fhir_base, args.package_api)
     auth = os.environ.get("SMILECDR_AUTH_BASIC") or None
     if args.apply and not auth:
         parser.error("--apply needs SMILECDR_AUTH_BASIC")
