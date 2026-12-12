@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Check and render the IG catalogue, igs.yaml (ADR 0005).
+
+igs.yaml is the one place that says which package versions Sparked wants on
+which targets. This script validates it against igs.schema.json, applies the
+rules that span entries, renders igs.json (the same data as JSON, for readers
+with no YAML parser, such as aehrc/sparked-status), checks each smile entry's
+declared dependencies against packages.fhir.org, and lists the entries a
+change adds, as IG Release Tracking issues.
+
+Usage:
+  python scripts/ig_catalogue.py                   # render igs.json
+  python scripts/ig_catalogue.py --check           # CI: schema, rules, igs.json in step
+  python scripts/ig_catalogue.py --check-deps      # CI: declared dependencies (network)
+  python scripts/ig_catalogue.py --tracking-issues OLD.yaml --commit SHA
+                                                   # JSON list of issues for entries
+                                                   # igs.yaml adds over OLD.yaml
+
+Dependencies: PyYAML and jsonschema (events/requirements.txt).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import difflib
+import io
+import json
+import sys
+import tarfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+import jsonschema
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CATALOGUE = REPO_ROOT / "igs.yaml"
+RENDERED = REPO_ROOT / "igs.json"
+SCHEMA = REPO_ROOT / "igs.schema.json"
+EVENTS_DIR = REPO_ROOT / "events"
+TRACKING_TEMPLATE = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "07-ig-release-tracking.md"
+MODULE_CONFIG = REPO_ROOT / "module-config" / "simplified-multinode.yaml"
+PACKAGES_DIR = REPO_ROOT / "module-config" / "packages"
+SMILE_NODE = "aucore"
+SEED_PREFIX = "classpath:/config_seeding/"
+
+REGISTRY = "https://packages.fhir.org"
+INFERNO_TARGETS = {"inferno-dev", "inferno"}
+USER_AGENT = "sparked-ig-catalogue-check"
+MAX_PACKAGE_BYTES = 200 * 1024 * 1024
+# A merge that adds more entries than this opens no issues and fails: it is a
+# bulk import or a mistake, and either way not one issue per version.
+MAX_TRACKING_ISSUES = 10
+
+
+class CatalogueError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- loading
+
+
+class _Loader(yaml.SafeLoader):
+    """SafeLoader that keeps dates as text, so the schema sees what was typed
+    and igs.json carries the same string, and refuses a key given twice in
+    one mapping (PyYAML would keep the last one silently)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise CatalogueError(f"line {key_node.start_mark.line + 1}: key {key!r} given twice")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+_Loader.yaml_implicit_resolvers = {
+    ch: [(tag, rx) for tag, rx in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for ch, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
+def load(text: str) -> dict:
+    data = yaml.load(text, Loader=_Loader)  # noqa: S506 (a SafeLoader subclass)
+    if not isinstance(data, dict):
+        raise CatalogueError("igs.yaml must be a mapping")
+    return data
+
+
+def load_file(path: Path = CATALOGUE) -> dict:
+    return load(path.read_text(encoding="utf-8"))
+
+
+def ref(package: str, version: str) -> str:
+    return f"{package}#{version}"
+
+
+def entry_ref(entry: dict) -> str:
+    return ref(entry["package"], entry["version"])
+
+
+def is_registry(entry: dict) -> bool:
+    return entry.get("source", "registry") == "registry"
+
+
+def smile_entries(data: dict) -> list[dict]:
+    return [e for e in data.get("entries", []) if "smile" in e["targets"] and "retired" not in e]
+
+
+# ---------------------------------------------------------------- static checks
+
+
+def schema_problems(data: dict) -> list[str]:
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    out = []
+    for err in sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path)):
+        where = "/".join(str(p) for p in err.absolute_path) or "(top level)"
+        out.append(f"schema: {where}: {err.message}")
+    return out
+
+
+def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] | None = None) -> list[str]:
+    """The rules the schema cannot express. Assumes the schema passed."""
+    out: list[str] = []
+    entries = data["entries"]
+    packages = data["packages"]
+    seen: set[str] = set()
+    defaults: dict[str, str] = {}
+    planned: dict[str, str] = {}
+    for e in entries:
+        r = entry_ref(e)
+        if r in seen:
+            out.append(f"{r}: listed twice")
+        seen.add(r)
+        if e["package"] not in packages:
+            out.append(f"{r}: package {e['package']} is not in packages")
+        if not is_registry(e) and INFERNO_TARGETS & set(e["targets"]):
+            out.append(
+                f"{r}: source {e['source']} is not packages.fhir.org, so it cannot target inferno-dev "
+                "or inferno: the validator resolves IGs from the registry (runbook constraint 1)"
+            )
+        if "smile" not in e["targets"]:
+            for key in ("smile", "test_data"):
+                if key in e:
+                    out.append(f"{r}: {key} is set but the entry does not target smile")
+        if "retired" in e:
+            for key in ("unversioned_default", "planned"):
+                if key in e:
+                    out.append(f"{r}: {key} is set on a retired entry")
+        seed_url = e.get("smile", {}).get("package_url", "")
+        if not is_registry(e) and seed_url.startswith("https://") and seed_url != e["source"]:
+            out.append(f"{r}: smile.package_url {seed_url} differs from source {e['source']}; "
+                       "they must name the same package")
+        if e.get("unversioned_default"):
+            if e["package"] in defaults:
+                out.append(f"{r}: a second unversioned_default for {e['package']} ({defaults[e['package']]})")
+            defaults[e["package"]] = r
+        if "planned" in e:
+            if e["package"] in planned:
+                out.append(f"{r}: a second planned release for {e['package']} ({planned[e['package']]})")
+            planned[e["package"]] = r
+            event = e["planned"].get("event")
+            if event and not (events_dir / f"{event}.yaml").exists():
+                out.append(f"{r}: planned.event {event} has no manifest events/{event}.yaml")
+
+    smile = {entry_ref(e) for e in smile_entries(data)}
+    provided = {ref(p["package"], p["version"]) for p in data.get("provided_by_smile", [])}
+    keys: set[str] = set()
+    for o in data.get("dependency_overrides", []):
+        key = ref(o["package"], o["version"])
+        if key in keys:
+            out.append(f"dependency_overrides: {key} listed twice")
+        keys.add(key)
+        if key in smile or key in provided:
+            out.append(f"dependency_overrides: {key} is itself served on smile; the override is not needed")
+        if o["served_by"] != "none" and o["served_by"] not in smile | provided:
+            out.append(f"dependency_overrides: {key} served_by {o['served_by']}, which is not a smile entry "
+                       "or provided_by_smile")
+        for dependent in o["for"]:
+            if dependent not in smile:
+                out.append(f"dependency_overrides: {key} names {dependent} in for, which is not a smile entry")
+        if not record_ok(o["record"]):
+            out.append(f"dependency_overrides: {key} record {o['record']} is not a file in this repository")
+    for e in entries:
+        record = e.get("retired", {}).get("record")
+        if record and not record_ok(record):
+            out.append(f"{entry_ref(e)}: retired.record {record} is not a file in this repository")
+    return out + seed_problems(data, seeded)
+
+
+def record_ok(record: str) -> bool:
+    if record.startswith("https://"):
+        return True
+    path = (REPO_ROOT / record).resolve()
+    return path.is_relative_to(REPO_ROOT) and path.exists()
+
+
+def seeded_packages(module_config: Path = MODULE_CONFIG, packages_dir: Path = PACKAGES_DIR) -> list[dict]:
+    """aucore's startup_installation_specs, each spec's package JSON as written."""
+    config = yaml.safe_load(module_config.read_text(encoding="utf-8"))
+    persistence = config["cdrNodes"][SMILE_NODE]["modules"]["persistence"]["config"]
+    out = []
+    for spec in persistence["package_registry.startup_installation_specs"].split():
+        if not spec.startswith(SEED_PREFIX):
+            raise CatalogueError(f"{SMILE_NODE} seed spec {spec} is not under {SEED_PREFIX}")
+        out.append(json.loads((packages_dir / spec.removeprefix(SEED_PREFIX)).read_text(encoding="utf-8")))
+    return out
+
+
+def seed_problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
+    """Until the seed generator renders module-config/ from the catalogue, both
+    are edited by hand: every package aucore seeds must be a smile entry with
+    the same install settings. A smile entry the seed lacks is allowed (the
+    generator will add it; extensions 5.3.0 is one, #171)."""
+    seeded = seed_packages_or_none() if seeded is None else seeded
+    if seeded is None:
+        return []
+    smile = {entry_ref(e): e for e in smile_entries(data)}
+    out = []
+    for pkg in seeded:
+        r = ref(pkg.get("name", "?"), pkg.get("version", "?"))
+        e = smile.get(r)
+        if e is None:
+            out.append(f"{SMILE_NODE} seeds {r}, which is not a smile entry in igs.yaml")
+            continue
+        want = e.get("smile", {})
+        for field, key, default in (("installMode", "install_mode", "STORE_AND_INSTALL"),
+                                    ("fetchDependencies", "fetch_dependencies", False),
+                                    ("packageUrl", "package_url", None)):
+            if pkg.get(field, default) != want.get(key, default):
+                out.append(f"{r}: the seed has {field} {pkg.get(field, default)!r}, igs.yaml has smile.{key} "
+                           f"{want.get(key, default)!r}")
+    return out
+
+
+def seed_packages_or_none() -> list[dict] | None:
+    return seeded_packages() if MODULE_CONFIG.exists() else None
+
+
+def problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
+    """seeded: aucore's seeded package JSONs; read from module-config/ when None."""
+    found = schema_problems(data)
+    return found or rule_problems(data, seeded=seeded)
+
+
+# ---------------------------------------------------------------- rendering
+
+
+def events(data: dict, events_dir: Path = EVENTS_DIR) -> dict:
+    """The event manifests the planned releases name: id, name and dates."""
+    out = {}
+    for e in data["entries"]:
+        event = e.get("planned", {}).get("event")
+        if not event or event in out:
+            continue
+        manifest = yaml.safe_load((events_dir / f"{event}.yaml").read_text(encoding="utf-8"))
+        out[event] = {
+            "name": manifest["short_name"],
+            "start": str(manifest["dates"]["start"]),
+            "end": str(manifest["dates"]["end"]),
+        }
+    return dict(sorted(out.items()))
+
+
+def render_json(data: dict, events_dir: Path = EVENTS_DIR) -> str:
+    doc = {
+        "_generated": "Rendered from igs.yaml by scripts/ig_catalogue.py. Do not edit; edit igs.yaml.",
+        **data,
+        "events": events(data, events_dir),
+    }
+    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
+# ---------------------------------------------------------------- dependencies
+
+Fetch = Callable[[str], bytes]
+
+
+def http_get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (https URLs from the catalogue)
+        body = resp.read(MAX_PACKAGE_BYTES + 1)
+    if len(body) > MAX_PACKAGE_BYTES:
+        raise CatalogueError(f"{url}: larger than {MAX_PACKAGE_BYTES} bytes")
+    return body
+
+
+def package_url(entry: dict) -> str:
+    """Where Smile gets the package: an https smile.package_url, else the source."""
+    seed_url = entry.get("smile", {}).get("package_url", "")
+    if seed_url.startswith("https://"):
+        return seed_url
+    if is_registry(entry):
+        return f"{REGISTRY}/{entry['package']}/{urllib.parse.quote(entry['version'], safe='')}"
+    return entry["source"]
+
+
+def declared_dependencies(tgz: bytes) -> dict[str, str]:
+    with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tar:
+        member = tar.extractfile("package/package.json")
+        if member is None:
+            raise CatalogueError("no package/package.json in the package")
+        manifest = json.load(member)
+    deps = manifest.get("dependencies") or {}
+    if not isinstance(deps, dict):
+        raise CatalogueError("package.json dependencies is not an object")
+    return {str(k): str(v) for k, v in deps.items()}
+
+
+def registry_versions(package: str, fetch: Fetch) -> set[str]:
+    doc = json.loads(fetch(f"{REGISTRY}/{package}"))
+    return set((doc.get("versions") or {}).keys())
+
+
+def dependency_problems(data: dict, fetch: Fetch = http_get, log=print, today: dt.date | None = None) -> list[str]:
+    """Each smile entry's declared dependencies are served on smile, provided by
+    Smile, or covered by an override that names the entry; every override is
+    still needed by each entry its `for` names. Registry entries must be on
+    packages.fhir.org, except a planned version not published yet whose
+    expected date has not gone by."""
+    today = today or dt.date.today()
+    out: list[str] = []
+    published: dict[str, set[str] | None] = {}
+    for package in sorted({e["package"] for e in data["entries"] if is_registry(e)}):
+        try:
+            published[package] = registry_versions(package, fetch)
+        except (OSError, ValueError, urllib.error.URLError) as err:
+            out.append(f"{package}: packages.fhir.org could not be read ({err})")
+            published[package] = None
+
+    unpublished: set[str] = set()
+    for e in data["entries"]:
+        versions = published.get(e["package"]) if is_registry(e) else None
+        if is_registry(e) and versions is not None and e["version"] not in versions:
+            if "planned" in e and dt.date.fromisoformat(e["planned"]["expected"]) >= today:
+                log(f"note: {entry_ref(e)} is planned and not on packages.fhir.org yet; dependencies not checked")
+                unpublished.add(entry_ref(e))
+            elif "planned" in e:
+                out.append(f"{entry_ref(e)}: planned for {e['planned']['expected']} and still not on "
+                           "packages.fhir.org; correct the version or the date")
+                unpublished.add(entry_ref(e))
+            else:
+                out.append(f"{entry_ref(e)}: not on packages.fhir.org (set source to its package URL)")
+                unpublished.add(entry_ref(e))
+
+    smile = {entry_ref(e) for e in smile_entries(data)}
+    provided = {ref(p["package"], p["version"]) for p in data.get("provided_by_smile", [])}
+    overrides = {ref(o["package"], o["version"]): o for o in data.get("dependency_overrides", [])}
+    declared: dict[str, dict[str, str]] = {}
+    for e in smile_entries(data):
+        r = entry_ref(e)
+        if r in unpublished:
+            continue
+        url = package_url(e)
+        try:
+            declared[r] = declared_dependencies(fetch(url))
+        except (OSError, ValueError, KeyError, tarfile.TarError, CatalogueError, urllib.error.URLError) as err:
+            out.append(f"{r}: could not read package.json from {url} ({err})")
+            continue
+        before = len(out)
+        for package, version in sorted(declared[r].items()):
+            dep = ref(package, version)
+            if dep in smile or dep in provided:
+                continue
+            o = overrides.get(dep)
+            if o is None:
+                out.append(f"{r} declares {dep}, which is not a smile entry and has no dependency_overrides entry")
+            elif r not in o["for"]:
+                out.append(f"{r} declares {dep}: the override for it does not name {r} in for "
+                           "(review it for this release, then add it)")
+        if len(out) == before:
+            log(f"ok: {r} ({len(declared[r])} declared dependencies)")
+
+    for key, o in overrides.items():
+        for dependent in o["for"]:
+            if dependent in declared and key not in {ref(p, v) for p, v in declared[dependent].items()}:
+                out.append(f"dependency_overrides: {key} names {dependent}, which does not declare it")
+    return out
+
+
+# ---------------------------------------------------------------- tracking issues
+
+
+def added_entries(old: dict | None, new: dict) -> list[dict]:
+    if old is None:
+        return []
+    before = {entry_ref(e) for e in old.get("entries", [])}
+    return [e for e in new["entries"] if entry_ref(e) not in before]
+
+
+def tracking_issue(entry: dict, data: dict, commit: str, repo: str, template: str) -> dict:
+    """Template 07 with the fields the catalogue knows filled in."""
+    body = template.split("---\n", 2)[2] if template.startswith("---\n") else template
+    title_name = data["packages"][entry["package"]]["title"]
+    fills = {
+        "| IG name | |": f"| IG name | {title_name} |",
+        "| Package id | `hl7.fhir.au.` |": f"| Package id | `{entry['package']}` |",
+        "| Version | |": f"| Version | {entry['version']} |",
+    }
+    targets = set(entry["targets"])
+    ticks = {
+        "- [ ] tx.dev": "tx-dev" in targets,
+        "- [ ] Sparked Dev FHIR Server (`aucore`)": "smile" in targets,
+        "- [ ] Test data": "test_data" in entry,
+        "- [ ] Inferno test kit and platform": bool(INFERNO_TARGETS & targets),
+    }
+    for old, new in fills.items():
+        if old not in body:
+            raise CatalogueError(f"template 07 no longer has the line {old!r}")
+        body = body.replace(old, new, 1)
+    for line, applies in ticks.items():
+        if line not in body:
+            raise CatalogueError(f"template 07 no longer has the line {line!r}")
+        if not applies:
+            body = body.replace(line, f"- [ ] ~~{line[6:]}~~ n/a (not a target in igs.yaml)", 1)
+    lead = (
+        f"Opened automatically: commit {commit} added `{entry_ref(entry)}` to "
+        f"[igs.yaml](https://github.com/{repo}/blob/{commit}/igs.yaml) with targets {', '.join(entry['targets'])}. "
+        "The targets that apply below follow the catalogue entry.\n"
+    )
+    return {
+        "title": f"[IG Tracking]: {title_name} {entry['version']}",
+        "labels": ["ig-release-tracking"],
+        "body": lead + body,
+    }
+
+
+def tracking_issues(old: dict | None, new: dict, commit: str, repo: str) -> list[dict]:
+    added = added_entries(old, new)
+    if len(added) > MAX_TRACKING_ISSUES:
+        raise CatalogueError(
+            f"{len(added)} entries added in one change (limit {MAX_TRACKING_ISSUES}); open their tracking "
+            "issues by hand or split the change"
+        )
+    template = TRACKING_TEMPLATE.read_text(encoding="utf-8")
+    return [tracking_issue(e, new, commit, repo, template) for e in added]
+
+
+# ---------------------------------------------------------------- main
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="fail on a schema or rule problem, or a stale igs.json")
+    mode.add_argument("--check-deps", action="store_true", help="check declared dependencies on packages.fhir.org")
+    mode.add_argument("--tracking-issues", metavar="OLD", help="the igs.yaml before the change ('-' for none)")
+    parser.add_argument("--commit", default="HEAD", help="the commit that made the change (--tracking-issues)")
+    parser.add_argument("--repo", default="aehrc/sparked-fhir-server-configuration",
+                        help="owner/name for links (--tracking-issues)")
+    args = parser.parse_args(argv)
+
+    try:
+        data = load_file()
+        found = problems(data)
+        if found:
+            for p in found:
+                print(p, file=sys.stderr)
+            print(f"igs.yaml: {len(found)} problems", file=sys.stderr)
+            return 1
+
+        if args.check_deps:
+            found = dependency_problems(data)
+            for p in found:
+                print(p, file=sys.stderr)
+            print(f"dependencies: {len(found)} problems", file=sys.stderr if found else sys.stdout)
+            return 1 if found else 0
+
+        if args.tracking_issues:
+            old_path = args.tracking_issues
+            old = None if old_path == "-" or not Path(old_path).exists() or not Path(old_path).read_text().strip() \
+                else load_file(Path(old_path))
+            print(json.dumps(tracking_issues(old, data, args.commit, args.repo), indent=2))
+            return 0
+
+        text = render_json(data)
+        current = RENDERED.read_text(encoding="utf-8") if RENDERED.exists() else ""
+        if args.check:
+            if current != text:
+                print("igs.json is out of date with igs.yaml; run python scripts/ig_catalogue.py", file=sys.stderr)
+                sys.stderr.writelines(difflib.unified_diff(
+                    current.splitlines(keepends=True), text.splitlines(keepends=True), "igs.json", "rendered"))
+                return 1
+            print(f"igs.yaml: {len(data['entries'])} entries, no problems; igs.json in step")
+            return 0
+        if current != text:
+            RENDERED.write_text(text, encoding="utf-8")
+            print("wrote igs.json")
+        else:
+            print("igs.json unchanged")
+        return 0
+    except (CatalogueError, OSError, yaml.YAMLError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -250,12 +250,23 @@ output) into the issue.
 - **What goes wrong:** starting before the registry has the package (constraint 1).
 
 <a id="step-0-2"></a>
-#### 0.2 Open the tracking issue and decide the targets
+#### 0.2 Add the version to the IG catalogue; the merge opens the tracking issue
 
 - **Who:** release lead.
-- **Where:** [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md).
-- **Do:** one issue per IG version. Fill in the fields, tick "applies" for each target using
-  the [scope table](#which-ig-reaches-which-target), and record the dependency list:
+- **Where:** [`igs.yaml`](../../igs.yaml), the IG catalogue
+  ([ADR 0005](../adr/0005-ig-catalogue-and-repo-roles.md)).
+- **Do:** add one entry per IG version beside the existing ones (never replace one), with
+  its `targets` from the [scope table](#which-ig-reaches-which-target), re-render
+  `igs.json` (`python scripts/ig_catalogue.py`) and open a PR. Its `Validate IG Catalogue`
+  check reads the version's declared dependencies from its `package.json` and fails until
+  each is a smile entry or a reviewed `dependency_overrides` entry (for
+  `hl7.fhir.uv.extensions.r4` 5.4.1 or later, after [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md)'s
+  content diff). Merging the PR opens one
+  [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)
+  issue per added version, with the targets filled in from the entry. Until the Smile seed
+  generator lands, the Smile change itself still goes through step 2.1; open the tracking
+  issue by hand only for a version the catalogue does not hold. To see the dependency list
+  yourself:
 
   ```bash
   curl -sL "https://packages.fhir.org/$PKG/$VER" | tar xzO package/package.json | jq '.dependencies'

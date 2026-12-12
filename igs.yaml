@@ -1,0 +1,285 @@
+# yaml-language-server: $schema=igs.schema.json
+#
+# The IG catalogue (ADR 0005, docs/adr/0005-ig-catalogue-and-repo-roles.md):
+# one entry per package version that Sparked wants on one or more targets.
+# It states what is wanted, never whether it has happened: whether a target
+# serves a version is aehrc/sparked-status's reading, not a field here.
+#
+# Each target applies the catalogue itself, by pulling this public file:
+#   smile        Smile CDR node aucore (seeded from this repository; the seed
+#                generator that renders module-config/ from this file is a
+#                later stage, so for now module-config/ is still edited by hand
+#                and must agree with the smile entries)
+#   tx-dev       tx.dev.hl7.org.au (the hl7au-dev feed, aehrc/fhir-ig-feeder)
+#   inferno-dev  staging Inferno, development.inferno.sparked-fhir.com
+#   inferno      production Inferno, inferno.hl7.org.au
+#
+# After any edit, render igs.json (the same data as JSON, for readers with no
+# YAML parser) and run the checks:
+#
+#   pip install -r events/requirements.txt
+#   python scripts/ig_catalogue.py               # render igs.json
+#   python scripts/ig_catalogue.py --check       # schema, rules, igs.json in step
+#   python scripts/ig_catalogue.py --check-deps  # declared dependencies (network)
+#
+# Rules CI enforces beyond the schema (scripts/ig_catalogue.py):
+#   - one entry per package and version; every package is named in `packages`
+#   - a `source` other than registry cannot target inferno-dev or inferno: the
+#     validator resolves IGs from packages.fhir.org (runbook constraint 1,
+#     hl7au/au-fhir-inferno#130)
+#   - at most one unversioned_default and one planned release per package
+#   - every dependency a smile entry's package.json declares is a smile entry
+#     here, provided by Smile itself (provided_by_smile), or covered by a
+#     dependency_overrides entry that names the dependent in `for`; and every
+#     override is still needed by each entry its `for` names
+#   - a version must be on packages.fhir.org (or at its `source`), except a
+#     planned one before its expected date
+#   - until the seed generator lands, every package aucore seeds
+#     (module-config/) is a smile entry with the same install settings
+#
+# Merging a change that adds an entry opens its IG Release Tracking issue
+# (template 07) automatically (.github/workflows/ig-tracking-issues.yml).
+#
+# State recorded 12 Dec 2026 from: module-config/simplified-multinode.yaml
+# (aucore startup_installation_specs) and module-config/packages/; tx.dev
+# StructureDefinition?url=<au-patient | au-core-patient | au-ps-patient |
+# au-erequesting-servicerequest-path>&_elements=version; /suites/api/test_suites
+# on both Inferno sites; the loader's /api/v1/public/nodes; packages.fhir.org.
+
+schema_version: 1
+
+packages:
+  hl7.fhir.au.base: {title: AU Base}
+  hl7.fhir.au.core: {title: AU Core}
+  hl7.fhir.au.ps: {title: AU Patient Summary}
+  hl7.fhir.au.ereq: {title: AU eRequesting}
+  hl7.fhir.uv.ips: {title: International Patient Summary}
+  hl7.fhir.uv.smart-app-launch: {title: SMART App Launch}
+  hl7.terminology.r4: {title: HL7 Terminology}
+  hl7.fhir.uv.extensions.r4: {title: FHIR Extensions Pack}
+
+# Packages Smile carries without a seed entry: the FHIR R4 core package,
+# from seed.base_validation_resources.
+provided_by_smile:
+  - {package: hl7.fhir.r4.core, version: 4.0.1}
+
+entries:
+  # ---------------------------------------------------------------- AU Base
+  # tx.dev also lacks 5.0.0, a published release; recorded as found.
+  - {package: hl7.fhir.au.base, version: 4.2.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.1-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.2-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 4.2.2-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 5.1.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.1.1-draft, targets: [smile, tx-dev]}
+  - {package: hl7.fhir.au.base, version: 7.0.0-ballot1, targets: [smile, tx-dev]}
+  - package: hl7.fhir.au.base
+    version: 7.0.0-preview1
+    targets: [smile, tx-dev]
+    unversioned_default: true
+
+  # ---------------------------------------------------------------- AU Core
+  # tx.dev lacks 1.0.0, a published release; recorded as found.
+  - {package: hl7.fhir.au.core, version: 0.3.0-ballot, targets: [tx-dev]}
+  - package: hl7.fhir.au.core
+    version: 0.4.0-preview
+    # Not on packages.fhir.org; listed in the IG's package-list.json.
+    source: https://hl7.org.au/fhir/core/0.4.0-preview/package.tgz
+    targets: [tx-dev]
+  - {package: hl7.fhir.au.core, version: 1.0.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 1.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 1.0.0, targets: [inferno-dev, inferno]}
+  - {package: hl7.fhir.au.core, version: 1.1.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev, inferno-dev, inferno]}
+  - {package: hl7.fhir.au.core, version: 2.1.0-draft, targets: [smile, tx-dev]}
+  - {package: hl7.fhir.au.core, version: 3.0.0-ballot1, targets: [smile, tx-dev]}
+  - package: hl7.fhir.au.core
+    version: 3.0.0-preview1
+    targets: [smile, tx-dev, inferno-dev, inferno]
+    unversioned_default: true
+    test_data:
+      set: AU Core
+      repo: https://github.com/aehrc/au-fhir-test-data
+      branch: sparked-aucore-loadable-2026-12
+    # Carried over from aehrc/sparked-status data/ig-releases.toml. The
+    # publication request names no day; expected is the event's first day.
+    # Remove the block once sparked-status shows the version through every
+    # release stage.
+    planned:
+      expected: 2026-12-08
+      source: https://github.com/hl7au/au-fhir-core/blob/3.0.0-preview1/publication-request.json
+      confirmed: 2026-12-01
+      event: 2026-12-melbourne
+
+  # ---------------------------------------------------------------- AU Patient Summary
+  - {package: hl7.fhir.au.ps, version: 0.1.0-preview, targets: [tx-dev]}
+  # 0.2.0-preview, 0.3.0-ballot and 0.4.0-draft are not on packages.fhir.org;
+  # each is listed in the IG's package-list.json.
+  - package: hl7.fhir.au.ps
+    version: 0.2.0-preview
+    source: https://hl7.org.au/fhir/ps/0.2.0-preview/package.tgz
+    targets: [tx-dev]
+  - package: hl7.fhir.au.ps
+    version: 0.3.0-ballot
+    source: https://hl7.org.au/fhir/ps/0.3.0-ballot/package.tgz
+    targets: [tx-dev]
+  - package: hl7.fhir.au.ps
+    version: 0.4.0-draft
+    source: https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz
+    targets: [tx-dev]
+  - {package: hl7.fhir.au.ps, version: 0.5.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
+  - package: hl7.fhir.au.ps
+    version: 1.1.0-draft
+    targets: [smile, tx-dev, inferno-dev, inferno]
+    unversioned_default: true
+    smile:
+      # The seed reads a copy staged into customerlib from the staging
+      # package before packages.fhir.org had it (#157, #158).
+      package_url: file:/home/smile/smilecdr/customerlib/hl7.fhir.au.ps-1.1.0-draft.tgz
+    test_data:
+      set: AU Patient Summary
+      repo: https://github.com/hl7au/au-fhir-test-data
+      branch: master
+    # Carried over from aehrc/sparked-status data/ig-releases.toml. The
+    # release branch's change log gives 2026-12-02; expected is the event's
+    # first day.
+    planned:
+      expected: 2026-12-08
+      source: https://github.com/hl7au/au-fhir-ps/blob/1.1.0-draft/input/pagecontent/changes.md
+      confirmed: 2026-12-02
+      event: 2026-12-melbourne
+
+  # ---------------------------------------------------------------- AU eRequesting
+  # tx.dev only: the ereq Smile node was decommissioned on 2026-08-02 (#85, #87).
+  - {package: hl7.fhir.au.ereq, version: 0.1.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.2.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.3.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 0.4.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.0-ballot, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.0-preview, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ereq, version: 1.0.1, targets: [tx-dev]}
+
+  # ---------------------------------------------------------------- dependencies seeded on aucore
+  - package: hl7.fhir.uv.ips
+    version: 2.0.1
+    targets: [smile]
+    smile:
+      install_mode: STORE_ONLY
+      fetch_dependencies: true
+      package_url: https://hl7.org/fhir/uv/ips/2.0.1/package.tgz
+  - {package: hl7.fhir.uv.smart-app-launch, version: 2.2.0, targets: [smile]}
+  - {package: hl7.terminology.r4, version: 7.5.0, targets: [smile]}
+  # ADR 0004 keeps aucore on 5.3.0, but nothing seeds it: it is not in
+  # startup_installation_specs. On 12 Dec 2026 DEFAULT held no 5.3.0
+  # extension StructureDefinitions; it held 5.4.1 ones (meta.source
+  # hl7.fhir.uv.extensions.r4|5.4.1, written 1 Dec 23:05 UTC by the aborted
+  # #148 roll). The entry states what ADR 0004 wants; #171 tracks the gap.
+  - {package: hl7.fhir.uv.extensions.r4, version: 5.3.0, targets: [smile]}
+
+# A dependency a smile entry declares, served by another package version
+# (served_by: <package>#<version>, itself a smile entry or provided_by_smile)
+# or knowingly not served (served_by: none). `for` names every dependent the
+# override was reviewed for: a new release that declares the same dependency
+# fails the check until someone reviews it and adds it to `for`.
+dependency_overrides:
+  - package: hl7.fhir.uv.extensions.r4
+    version: 5.4.1
+    served_by: hl7.fhir.uv.extensions.r4#5.3.0
+    for:
+      - hl7.fhir.au.base#7.0.0-preview1
+      - hl7.fhir.au.core#3.0.0-preview1
+      - hl7.fhir.au.ps#1.1.0-draft
+    reason: >-
+      5.4.1 carries SearchParameter artifact-topic in a status HAPI 8.10.0
+      refuses, which aborts startup (#148, #149). None of the resources new in
+      5.4.1 is referenced by these IGs (ADR 0004's content diff; for AU PS it
+      was run on the 1.1.0-draft CI build).
+    record: docs/adr/0004-uv-extensions-5.3.0-on-aucore.md
+
+  - package: hl7.terminology.r4
+    version: 7.1.0
+    served_by: hl7.terminology.r4#7.5.0
+    for: [hl7.fhir.uv.extensions.r4#5.3.0]
+    reason: &tho-reason >-
+      aucore seeds one hl7.terminology.r4, 7.5.0, which #148 put in place of
+      7.3.0; code validation goes to tx.dev (remote_term_svc).
+    record: &tho-record https://github.com/aehrc/sparked-fhir-server-configuration/pull/148
+  - package: hl7.terminology.r4
+    version: 7.2.0
+    served_by: hl7.terminology.r4#7.5.0
+    for:
+      - hl7.fhir.au.base#6.1.1-draft
+      - hl7.fhir.au.core#2.1.0-draft
+      - hl7.fhir.au.ps#1.0.0
+      - hl7.fhir.uv.ips#2.0.1
+    reason: *tho-reason
+    record: *tho-record
+  - package: hl7.terminology.r4
+    version: 7.3.0
+    served_by: hl7.terminology.r4#7.5.0
+    for:
+      - hl7.fhir.au.base#7.0.0-ballot1
+      - hl7.fhir.au.core#3.0.0-ballot1
+    reason: *tho-reason
+    record: *tho-record
+
+  # SMART App Launch 2.2.0 names the version-neutral package ids. Their R4
+  # packages carry the same canonical URLs.
+  - package: hl7.terminology
+    version: 5.5.0
+    served_by: hl7.terminology.r4#7.5.0
+    for: [hl7.fhir.uv.smart-app-launch#2.2.0]
+    reason: >-
+      Version-neutral id; aucore seeds the R4 package only, with
+      fetchDependencies off, so this id is never fetched.
+    record: *tho-record
+  - package: hl7.fhir.uv.extensions
+    version: 5.1.0-snapshot1
+    served_by: hl7.fhir.uv.extensions.r4#5.3.0
+    for: [hl7.fhir.uv.smart-app-launch#2.2.0]
+    reason: >-
+      Version-neutral id of a pre-release snapshot; aucore carries the R4
+      extensions pack only (ADR 0004).
+    record: docs/adr/0004-uv-extensions-5.3.0-on-aucore.md
+
+  # Declared, not seeded and not on DEFAULT on 12 Dec 2026. Validation against
+  # AU Core 3.0.0-preview1 and AU PS 1.1.0-draft reports no errors without
+  # them (sparked-status validate-good-* checks). Whether to seed them is #171.
+  - package: hl7.fhir.uv.ipa
+    version: 1.1.0
+    served_by: none
+    for:
+      - hl7.fhir.au.core#2.1.0-draft
+      - hl7.fhir.au.core#3.0.0-ballot1
+      - hl7.fhir.au.core#3.0.0-preview1
+      - hl7.fhir.uv.ips#2.0.1
+    reason: No ipa-patient StructureDefinition on DEFAULT; never seeded.
+    record: &gap-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
+  - package: hl7.fhir.uv.xver-r5.r4
+    version: 0.1.0
+    served_by: none
+    for:
+      - hl7.fhir.au.base#6.1.1-draft
+      - hl7.fhir.au.base#7.0.0-ballot1
+      - hl7.fhir.au.base#7.0.0-preview1
+    reason: No R5 cross-version extension StructureDefinitions on DEFAULT; never seeded.
+    record: *gap-record
+  - package: hl7.fhir.au.core
+    version: 2.0.0
+    served_by: none
+    for: [hl7.fhir.au.ps#1.0.0]
+    reason: >-
+      aucore carries AU Core 2.1.0-draft and later, not 2.0.0; the HL7 AU
+      reference server carries 2.0.0.
+    record: *gap-record
