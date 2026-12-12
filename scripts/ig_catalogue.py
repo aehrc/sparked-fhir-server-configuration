@@ -195,10 +195,12 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
         if len(versions) > 1:
             d = defaults_on_smile.get(package)
             if d is None or not installs(d):
+                why = ("none is the unversioned_default" if d is None
+                       else f"the unversioned_default {entry_ref(d)} is not installed (STORE_ONLY)")
                 out.append(
-                    f"{package}: {len(versions)} versions are installed on aucore ({', '.join(versions)}) but none "
-                    "is the unversioned_default; HAPI answers an unversioned canonical with whichever was "
-                    "installed last, so name the version that should answer (ADR 0006)"
+                    f"{package}: {len(versions)} versions are installed on aucore ({', '.join(versions)}) but {why}; "
+                    "HAPI answers an unversioned canonical with whichever was installed last, so name an "
+                    "installed version that should answer (ADR 0006)"
                 )
 
     smile = {entry_ref(e) for e in smile_entries(data)}
@@ -268,6 +270,19 @@ def seed_problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
             if pkg.get(field, default) != want.get(key, default):
                 out.append(f"{r}: the seed has {field} {pkg.get(field, default)!r}, igs.yaml has smile.{key} "
                            f"{want.get(key, default)!r}")
+    # A fresh node installs in seed order and the last install answers an
+    # unversioned canonical, so each default comes after its package's other
+    # installed versions (ADR 0006).
+    position = {ref(p.get("name", "?"), p.get("version", "?")): i for i, p in enumerate(seeded)}
+    for package, (d, others) in unversioned_defaults(data).items():
+        dref = entry_ref(d)
+        if dref not in position:
+            continue
+        for o in others:
+            oref = entry_ref(o)
+            if oref in position and position[oref] > position[dref]:
+                out.append(f"{oref}: seeded after the unversioned default {dref}; on a fresh node it would "
+                           "answer unversioned requests, so list it before (ADR 0006)")
     return out
 
 

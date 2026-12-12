@@ -25,6 +25,7 @@ on:
       - 'module-config/simplified-multinode.yaml'
       - 'module-config/packages/**'
       - 'scripts/restore_unversioned_defaults.py'
+      - 'scripts/ig_catalogue.py'
       - '.github/workflows/restore-unversioned-defaults.yml'
   schedule:
     - cron: '47 21 * * *'

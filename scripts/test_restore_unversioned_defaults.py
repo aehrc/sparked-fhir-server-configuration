@@ -191,6 +191,61 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(self.newest(s, "codes", "CodeSystem"), "2.0.0")
         self.assertEqual(s.writes, 4)
 
+    def test_a_half_finished_resave_is_finished(self):
+        s = self.server()
+        rid = next(k[1] for k, v in s.store.items() if v["version"] == "3.0.0" and v["name"] == "patient")
+        body = s.read("StructureDefinition", rid)
+        body["meta"]["tag"] = [{"system": r.TAG_SYSTEM, "code": r.TAG_CODE}]
+        s.put("StructureDefinition", rid, body)  # PUT 1 landed, PUT 2 never ran
+        code, out = self.go(s, apply=False)
+        self.assertIn("still carries the re-save marker tag", out)
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("tag", s.store[("StructureDefinition", rid)]["meta"])
+
+    def test_a_seed_timeout_still_restores_and_fails(self):
+        s = self.server()
+        s.store = {k: v for k, v in s.store.items() if v["name"] != "condition" or v["version"] != "2.0.0"}
+        lines = []
+        probe_missing = r.Canonical("StructureDefinition", "http://example.org/never", "1", "p.never#1")
+        orig = r.probes
+        r.probes = lambda *a: [probe_missing]
+        try:
+            code = r.run(CATALOGUE, s, fetch, True, 1, 0, 1, log=lines.append, sleep=lambda _: None)
+        finally:
+            r.probes = orig
+        self.assertEqual(code, 1)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0", lines)
+        self.assertTrue(any("seed wait timed out" in x for x in lines), lines)
+
+    def test_a_failed_put_is_reported_not_raised(self):
+        s = self.server()
+        real = s.put
+
+        def flaky(rtype, rid, body, headers=None):
+            if body.get("name") == "condition":
+                raise RuntimeError("PUT refused: HTTP 403")
+            return real(rtype, rid, body, headers)
+        s.put = flaky
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("re-save failed", out)
+        self.assertIn("HTTP 403", out)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
+    def test_a_failed_read_fails_the_run_without_a_traceback(self):
+        s = self.server(order=("old", "new"))
+        real = s.search
+
+        def flaky(rtype, params):
+            if params["url"].endswith("/condition"):
+                raise RuntimeError("Connection reset by peer")
+            return real(rtype, params)
+        s.search = flaky
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 could not be read", out)
+
     def test_probes_cover_installed_entries_only(self):
         items = r.probes(CATALOGUE, fetch, {"StructureDefinition"})
         self.assertEqual(sorted(c.package for c in items), ["p.core#2.0.0", "p.core#3.0.0"])

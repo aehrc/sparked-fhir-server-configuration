@@ -142,6 +142,22 @@ class CatalogueTests(unittest.TestCase):
         default, others = c.unversioned_defaults(data)["hl7.fhir.au.core"]
         self.assertEqual((default["version"], [o["version"] for o in others]), ("3.0.0-preview1", ["2.0.0"]))
 
+    def test_older_versions_are_seeded_before_the_default(self):
+        data = small()
+        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        seed = lambda *vs: [{"name": "hl7.fhir.au.core", "version": v, "installMode": "STORE_AND_INSTALL",  # noqa: E731
+                             "fetchDependencies": False} for v in vs]
+        self.assertEqual(problems(data, seed("2.0.0", "3.0.0-preview1")), [])
+        found = problems(data, seed("3.0.0-preview1", "2.0.0"))
+        self.assertTrue(any("seeded after the unversioned default" in p for p in found), found)
+
+    def test_a_stored_only_default_is_named_in_the_problem(self):
+        data = small()
+        data["entries"][1]["smile"] = {"install_mode": "STORE_ONLY"}
+        data["entries"] += [{"package": "hl7.fhir.au.core", "version": v, "targets": ["smile"]} for v in ("1.0.0", "2.0.0")]
+        found = problems(data)
+        self.assertTrue(any("is not installed (STORE_ONLY)" in p for p in found), found)
+
     def test_planned_event_needs_a_manifest(self):
         data = small()
         data["entries"][1]["planned"]["event"] = "2099-01-nowhere"

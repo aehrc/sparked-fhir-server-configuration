@@ -173,14 +173,17 @@ def copies(http: Http, c: Canonical) -> list[dict]:
     out = []
     for e in bundle.get("entry", []) or []:
         r = e.get("resource") or {}
-        out.append({"id": r.get("id"), "version": r.get("version"), "lastUpdated": r.get("meta", {}).get("lastUpdated")})
+        meta = r.get("meta", {})
+        marked = any(t.get("system") == TAG_SYSTEM for t in meta.get("tag", []) or [])
+        out.append({"id": r.get("id"), "version": r.get("version"), "lastUpdated": meta.get("lastUpdated"),
+                    "marked": marked})
     return out
 
 
 @dataclass
 class Finding:
     canonical: Canonical
-    state: str  # ok | stale | missing | absent
+    state: str  # ok | stale | missing | absent | error
     newest: str | None = None
     target_id: str | None = None
 
@@ -192,6 +195,10 @@ def check_one(http: Http, c: Canonical) -> Finding:
         # already carries); with no copy at all there is nothing to shadow.
         return Finding(c, "absent")
     if found[0]["version"] == c.version:
+        if found[0]["marked"]:
+            # A re-save that stopped between its two PUTs: newest, but still
+            # carrying the marker tag. Re-saving drops it.
+            return Finding(c, "stale", newest=c.version, target_id=found[0]["id"])
         return Finding(c, "ok", newest=c.version)
     match = [f for f in found if f["version"] == c.version]
     if not match:
@@ -200,8 +207,13 @@ def check_one(http: Http, c: Canonical) -> Finding:
 
 
 def check(http: Http, items: list[Canonical]) -> list[Finding]:
+    def one(c: Canonical) -> Finding:
+        try:
+            return check_one(http, c)
+        except RuntimeError as e:
+            return Finding(c, "error", newest=str(e))
     with ThreadPoolExecutor(WORKERS) as pool:
-        return list(pool.map(lambda c: check_one(http, c), items))
+        return list(pool.map(one, items))
 
 
 def resave(http: Http, rtype: str, rid: str) -> None:
@@ -239,8 +251,8 @@ def probes(data: dict, fetch: Callable[[str], bytes], stored: set[str]) -> list[
     return out
 
 
-def wait_for_seed(http: Http, items: list[Canonical], timeout: int, log) -> bool:
-    deadline = time.monotonic() + timeout
+def wait_for_seed(http: Http, items: list[Canonical], timeout: int, log, sleep=time.sleep) -> bool:
+    waited = 0
     while True:
         waiting = []
         for c in items:
@@ -250,23 +262,30 @@ def wait_for_seed(http: Http, items: list[Canonical], timeout: int, log) -> bool
         if not waiting:
             log(f"seed: every installed package is on the server ({len(items)} probes)")
             return True
-        if time.monotonic() >= deadline:
+        if waited >= timeout:
             log(f"seed: still waiting for {', '.join(waiting)} after {timeout} s")
             return False
         log(f"seed: waiting for {', '.join(waiting)}")
-        time.sleep(60)
+        sleep(60)
+        waited += 60
 
 
 def report(findings: list[Finding], log) -> tuple[list[Finding], list[Finding]]:
     stale = [f for f in findings if f.state == "stale"]
-    missing = [f for f in findings if f.state == "missing"]
-    counts = {s: sum(1 for f in findings if f.state == s) for s in ("ok", "stale", "missing", "absent")}
+    missing = [f for f in findings if f.state in ("missing", "error")]
+    counts = {s: sum(1 for f in findings if f.state == s) for s in ("ok", "stale", "missing", "absent", "error")}
     log(f"check: {counts['ok']} ok, {counts['stale']} shadowed by another version, "
-        f"{counts['missing']} default version missing, {counts['absent']} not installed")
+        f"{counts['missing']} default version missing, {counts['absent']} not installed"
+        + (f", {counts['error']} could not be read" if counts["error"] else ""))
+    for f in findings:
+        if f.state == "error":
+            log(f"  unread:   {f.canonical.label()} ({f.newest})")
     for f in stale:
-        log(f"  shadowed: {f.canonical.label()} (newest copy is {f.newest})")
+        why = "still carries the re-save marker tag" if f.newest == f.canonical.version else f"newest copy is {f.newest}"
+        log(f"  shadowed: {f.canonical.label()} ({why})")
     for f in missing:
-        log(f"  missing:  {f.canonical.label()} (only other versions, newest {f.newest})")
+        if f.state == "missing":
+            log(f"  missing:  {f.canonical.label()} (only other versions, newest {f.newest})")
     return stale, missing
 
 
@@ -280,26 +299,43 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
     skipped = sorted({c.type for c in every} - stored)
     log(f"{len(items)} canonical resources to check"
         + (f"; the server does not store {', '.join(skipped)}, so those are not checked" if skipped else ""))
+    seeded = True
     if wait:
-        if not wait_for_seed(http, probes(data, fetch, stored), wait, log):
-            return 1
+        # Even if a package never arrives, restore what is there: one failed
+        # install should not leave every default shadowed until the daily run.
+        seeded = wait_for_seed(http, probes(data, fetch, stored), wait, log, sleep)
         # The probe resource of a package lands early in its install.
         sleep(settle)
+    failed: list[str] = []
     for n in range(1, rounds + 1):
         stale, missing = report(check(http, items), log)
-        if not stale:
-            return 1 if missing else 0
-        if not apply:
+        if not stale and not missing:
+            break
+        if stale and not apply:
             log("check only: run with --apply to re-save the shadowed defaults")
             return 1
-        log(f"round {n}: re-saving {len(stale)} resources")
-        with ThreadPoolExecutor(WORKERS) as pool:
-            list(pool.map(lambda f: resave(http, f.canonical.type, f.target_id), stale))
+        if stale:
+            log(f"round {n}: re-saving {len(stale)} resources")
+            with ThreadPoolExecutor(WORKERS) as pool:
+                failed = [msg for msg in pool.map(lambda f: try_resave(http, f), stale) if msg]
+            for msg in failed:
+                log(f"  re-save failed: {msg}")
         if n < rounds:
-            # A startup install may still be writing older copies; look again.
+            # A startup install may still be writing copies; look again.
             sleep(settle)
-    stale, missing = report(check(http, items), log)
-    return 1 if stale or missing else 0
+    else:
+        stale, missing = report(check(http, items), log)
+    if not seeded:
+        log("the seed wait timed out, so a package may not have installed; see the lines above")
+    return 0 if seeded and not stale and not missing else 1
+
+
+def try_resave(http: Http, f: Finding) -> str | None:
+    try:
+        resave(http, f.canonical.type, f.target_id)
+        return None
+    except RuntimeError as e:
+        return f"{f.canonical.label()}: {e}"
 
 
 def main(argv: list[str] | None = None) -> int:
