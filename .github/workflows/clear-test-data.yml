@@ -20,11 +20,11 @@ on:
           - aucore
           - custom
       custom_fhir_url:
-        description: "Custom FHIR server URL (only when target_node=custom). Must be https:// on sparked-fhir.com or a subdomain of it, e.g. https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
+        description: "Custom FHIR server URL (only when target_node=custom). Must be https://smile.sparked-fhir.com/aucore/fhir/<partition>, e.g. https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
         required: false
         type: string
       data_source:
-        description: "Test data Git repository URL (targeted mode only): https://github.com/hl7au/<repo> or https://github.com/aehrc/<repo>"
+        description: "Test data Git repository URL (targeted mode only): https://github.com/hl7au/au-fhir-test-data or https://github.com/aehrc/au-fhir-test-data"
         required: false
         default: "https://github.com/hl7au/au-fhir-test-data"
         type: string
@@ -168,21 +168,23 @@ jobs:
             *)      fail "target_node must be aucore or custom"; FHIR_URL="" ;;
           esac
 
-          # Custom targets are limited to the Sparked FHIR servers: https on
-          # sparked-fhir.com or one of its subdomains.
-          FHIR_URL_RE='^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*sparked-fhir\.com(/[A-Za-z0-9._~/-]*)?$'
+          # Custom targets are limited to a partition's FHIR base on the known
+          # Sparked server: https://smile.sparked-fhir.com/aucore/fhir/<partition>.
+          FHIR_URL_RE='^https://smile\.sparked-fhir\.com/aucore/fhir/[A-Za-z0-9][A-Za-z0-9_-]{0,63}/?$'
           if [ "$TARGET_NODE" = "custom" ]; then
             if [ -z "$FHIR_URL" ]; then
               fail "FHIR URL is empty. If target_node=custom, provide custom_fhir_url."
             elif ! [[ "$FHIR_URL" =~ $FHIR_URL_RE ]]; then
-              fail "custom_fhir_url must be an https:// URL on sparked-fhir.com or a subdomain of it, with no user name, port or query, e.g. https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
+              fail "custom_fhir_url must be a FHIR base of the form https://smile.sparked-fhir.com/aucore/fhir/<partition>, e.g. https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
             fi
           fi
 
-          DATA_SOURCE_RE='^https://github\.com/(hl7au|aehrc)/[A-Za-z0-9._-]+(\.git)?$'
-          if ! [[ "$DATA_SOURCE" =~ $DATA_SOURCE_RE ]] || [[ "$DATA_SOURCE" =~ /\.\.?(\.git)?$ ]]; then
-            fail "data_source must be https://github.com/hl7au/<repo> or https://github.com/aehrc/<repo>"
-          fi
+          # Test data comes from the known test data repositories only: the
+          # AU FHIR test data set and its Sparked fork (docs/runbooks/ig-release.md).
+          case "${DATA_SOURCE%.git}" in
+            https://github.com/hl7au/au-fhir-test-data|https://github.com/aehrc/au-fhir-test-data) ;;
+            *) fail "data_source must be https://github.com/hl7au/au-fhir-test-data or https://github.com/aehrc/au-fhir-test-data" ;;
+          esac
 
           DATA_FOLDER_RE='^[A-Za-z0-9._/-]+$'
           if ! [[ "$DATA_FOLDER" =~ $DATA_FOLDER_RE ]] || [[ "$DATA_FOLDER" == /* ]] || [[ "/$DATA_FOLDER/" == */../* ]]; then
