@@ -6,13 +6,17 @@ No network: packages.fhir.org is served from memory."""
 from __future__ import annotations
 
 import datetime as dt
+import gzip
+import hashlib
 import io
 import json
+import re
 import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -38,12 +42,13 @@ provided_by_smile:
 
 entries:
   # ---------------------------------------------------------------- AU Base
-  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0, sha256: PIN, targets: [tx-dev]}
 
   # ---------------------------------------------------------------- AU Core
-  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0, sha256: PIN, targets: [tx-dev]}
   - package: hl7.fhir.au.core
     version: 3.0.0-preview1
+    sha256: PIN
     targets: [smile, tx-dev, inferno-dev, inferno]
     unversioned_default: true
     # Kept until sparked-status shows every stage.
@@ -53,11 +58,12 @@ entries:
       confirmed: 2026-12-01
 
   # ---------------------------------------------------------------- AU PS
-  - {package: hl7.fhir.au.ps, version: 1.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0, sha256: PIN, targets: [tx-dev]}
   - package: hl7.fhir.au.ps
     version: 1.1.0-draft
     # Staged before packages.fhir.org had it.
-    source: https://staging.example.org/ps/package.tgz
+    source: https://hl7.org.au/fhir/ps/1.1.0-draft/package.tgz
+    sha256: PIN
     targets: [tx-dev]
     planned:
       expected: 2026-12-20
@@ -65,9 +71,10 @@ entries:
       confirmed: 2026-12-02
 
   # ---------------------------------------------------------------- dependencies
-  - {package: hl7.terminology.r4, version: 7.5.0, targets: [smile]}
+  - {package: hl7.terminology.r4, version: 7.5.0, sha256: PIN, targets: [smile]}
   - package: hl7.fhir.uv.xver-r5.r4
     version: 0.1.0
+    sha256: PIN
     targets: [smile]
     smile:
       install_mode: STORE_ONLY
@@ -76,14 +83,26 @@ dependency_overrides: []
 """
 
 
-def tgz(dependencies: dict[str, str]) -> bytes:
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        body = json.dumps({"name": "x", "version": "1.0.0", "dependencies": dependencies}).encode()
-        info = tarfile.TarInfo("package/package.json")
-        info.size = len(body)
-        tar.addfile(info, io.BytesIO(body))
-    return buf.getvalue()
+def tgz(dependencies: dict[str, str], name: str = "x", version: str = "1.0.0") -> bytes:
+    """A package .tgz, the same bytes each time (gzip mtime 0)."""
+    raw = io.BytesIO()
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w") as tar:
+            body = json.dumps({"name": name, "version": version, "dependencies": dependencies}).encode()
+            info = tarfile.TarInfo("package/package.json")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return raw.getvalue()
+
+
+def sha(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+# The sha256 of every package the test registry serves with no dependencies,
+# which CATALOGUE's entries pin.
+PIN = sha(tgz({}))
+CATALOGUE = CATALOGUE.replace("PIN", PIN)
 
 
 class Registry:
@@ -218,8 +237,10 @@ class WatchTests(unittest.TestCase):
         result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0": {"hl7.fhir.au.base": "6.0.0"}}))
         self.assertTrue(result.changed)
         text = self.ws.catalogue.read_text(encoding="utf-8")
-        self.assertIn("  - {package: hl7.fhir.au.core, version: 3.0.0, targets: [smile, tx-dev, inferno-dev, "
-                      "inferno]}\n\n  # ------", text, "added as one flow line after the package's last entry")
+        pin = sha(tgz({"hl7.fhir.au.base": "6.0.0"}))
+        self.assertIn(f"  - {{package: hl7.fhir.au.core, version: 3.0.0, sha256: {pin}, targets: [smile, tx-dev, "
+                      "inferno-dev, inferno]}\n\n  # ------", text, "added as one flow line after the package's last entry")
+        self.assertIn(f"- sha256: `{pin}`, of the package as packages.fhir.org served it to this run", result.body)
         self.assertIn("# A comment that must survive.\n", text)
         self.assertIn("    # Kept until sparked-status shows every stage.\n", text)
         added = next(e for e in self.ws.data()["entries"] if e["version"] == "3.0.0")
@@ -237,9 +258,9 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(result.changed)
         versions = [e["version"] for e in self.ws.data()["entries"] if e["package"] == "hl7.fhir.au.core"]
         self.assertEqual(versions, ["2.0.0", "3.0.0-draft2", "3.0.0-ballot2", "3.0.0-preview1"])
-        self.assertIn("  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev]}\n"
-                      "  - {package: hl7.fhir.au.core, version: 3.0.0-draft2, targets: [smile, tx-dev, inferno-dev, "
-                      "inferno]}\n", self.ws.catalogue.read_text(encoding="utf-8"))
+        self.assertIn(f"  - {{package: hl7.fhir.au.core, version: 2.0.0, sha256: {PIN}, targets: [tx-dev]}}\n"
+                      f"  - {{package: hl7.fhir.au.core, version: 3.0.0-draft2, sha256: {PIN}, targets: [smile, tx-dev, "
+                      "inferno-dev, inferno]}\n", self.ws.catalogue.read_text(encoding="utf-8"))
         self.assertEqual(c.version_order_problems(self.ws.data()["entries"]), [])
 
     def test_older_versions_the_catalogue_lacks_are_not_backfilled(self):
@@ -265,19 +286,22 @@ class WatchTests(unittest.TestCase):
         self.assertIn("planned", promoted, "the planned block stays (igs.schema.json)")
         text = self.ws.catalogue.read_text(encoding="utf-8")
         self.assertNotIn("Staged before packages.fhir.org had it", text, "the source's comment goes with it")
-        self.assertIn("## Planned versions now on packages.fhir.org", result.body)
-        self.assertIn("`hl7.fhir.au.ps#1.1.0-draft` (was `https://staging.example.org/ps/package.tgz`)", result.body)
+        self.assertEqual(promoted["sha256"], PIN, "the pin stays: the registry serves the same bytes")
+        self.assertIn("## Versions now on packages.fhir.org", result.body)
+        self.assertIn("`hl7.fhir.au.ps#1.1.0-draft` (was `https://hl7.org.au/fhir/ps/1.1.0-draft/package.tgz`)",
+                      result.body)
 
     def test_a_planned_flow_entry_is_promoted_in_place(self):
-        line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://example.org/b.tgz, targets: [tx-dev], "
-                "planned: {expected: 2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n")
+        line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://hl7.org.au/fhir/b.tgz, "
+                "targets: [tx-dev], planned: {expected: 2026-12-20, source: https://example.org/b, "
+                "confirmed: 2026-12-01}}\n")
+        base = f"  - {{package: hl7.fhir.au.base, version: 6.0.0, sha256: {PIN}, targets: [tx-dev]}}\n"
         self.ws.close()
-        self.ws = Workspace(CATALOGUE.replace(
-            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n",
-            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n" + line))
+        self.ws = Workspace(CATALOGUE.replace(base, base + line))
         self.ws.run(registry(hl7_fhir_au_base={"7.0.0": {}}))
-        self.assertIn("  - {package: hl7.fhir.au.base, version: 7.0.0, targets: [tx-dev], planned: {expected: "
-                      "2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n",
+        # It had no pin (planned, unpublished): it gains the registry's, after its version.
+        self.assertIn(f"  - {{package: hl7.fhir.au.base, version: 7.0.0, sha256: {PIN}, targets: [tx-dev], "
+                      "planned: {expected: 2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n",
                       self.ws.catalogue.read_text(encoding="utf-8"))
 
     def test_a_planned_registry_version_that_is_published_needs_no_change(self):
@@ -303,15 +327,15 @@ class WatchTests(unittest.TestCase):
         result = self.ws.run(registry(**{"hl7.fhir.uv.xver-r5.r4": {"0.2.0": {}}}))
         added = next(e for e in self.ws.data()["entries"] if e["version"] == "0.2.0")
         self.assertEqual(added["smile"], {"install_mode": "STORE_ONLY"})
-        self.assertIn("{package: hl7.fhir.uv.xver-r5.r4, version: 0.2.0, targets: [smile], "
+        self.assertIn(f"{{package: hl7.fhir.uv.xver-r5.r4, version: 0.2.0, sha256: {PIN}, targets: [smile], "
                       "smile: {install_mode: STORE_ONLY}}\n\ndependency_overrides", self.ws.catalogue.read_text())
         self.assertIn("Smile install settings (copied from 0.1.0): {install_mode: STORE_ONLY}", result.body)
 
     def test_retired_entries_are_not_the_source_of_targets(self):
+        base = f"  - {{package: hl7.fhir.au.base, version: 6.0.0, sha256: {PIN}, targets: [tx-dev]}}\n"
+        self.assertIn(base, CATALOGUE)
         text = CATALOGUE.replace(
-            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n",
-            "  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}\n"
-            "  - package: hl7.fhir.au.base\n    version: 6.1.0\n    targets: [smile]\n"
+            base, base + f"  - package: hl7.fhir.au.base\n    version: 6.1.0\n    sha256: {PIN}\n    targets: [smile]\n"
             "    retired: {reason: gone, record: https://example.org/r}\n")
         self.ws.close()
         self.ws = Workspace(text)
@@ -372,7 +396,7 @@ class WatchTests(unittest.TestCase):
         result = self.ws.run(registry(hl7_terminology_r4={"7.6.0": {}}, **{"hl7.fhir.uv.xver-r5.r4": {"0.2.0": {}}}))
         added = {c.entry_ref(a.entry): a.entry for a in result.plan.additions}
         self.assertEqual(added["hl7.terminology.r4#7.6.0"],
-                         {"package": "hl7.terminology.r4", "version": "7.6.0", "targets": ["tx-dev"]})
+                         {"package": "hl7.terminology.r4", "version": "7.6.0", "sha256": PIN, "targets": ["tx-dev"]})
         self.assertEqual(added["hl7.fhir.uv.xver-r5.r4#0.2.0"]["smile"], {"install_mode": "STORE_ONLY"},
                          "smile settings still come from the newest entry")
         self.assertIn("- Targets: tx-dev (watch.targets in igs.yaml)", result.body)
@@ -435,6 +459,104 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(comments(new_text), comments(text), "no comment lost, indented or not")
 
 
+BRANCH = "https://build.fhir.org/ig/hl7au/au-fhir-core/branches/connectathon/package.tgz"
+
+
+class PinTests(unittest.TestCase):
+    """ADR 0005, third amendment: the watcher pins what it adds, and moves a
+    source entry to the registry only when the registry serves the pinned bytes."""
+
+    def setUp(self):
+        self.ws = Workspace()
+
+    def tearDown(self):
+        self.ws.close()
+
+    def workspace(self, text: str) -> None:
+        self.ws.close()
+        self.ws = Workspace(text)
+
+    def test_a_published_planned_version_without_a_pin_gains_one(self):
+        self.workspace(CATALOGUE.replace(f"    version: 3.0.0-preview1\n    sha256: {PIN}\n",
+                                         "    version: 3.0.0-preview1\n"))
+        result = self.ws.run(registry())
+        self.assertTrue(result.changed)
+        self.assertEqual(result.plan.pins, {"hl7.fhir.au.core#3.0.0-preview1": PIN})
+        self.assertIn(f"    version: 3.0.0-preview1\n    sha256: {PIN}\n", self.ws.catalogue.read_text())
+        self.assertEqual(result.title, "Pin the sha256 of IG versions now on packages.fhir.org")
+        self.assertIn("## sha256 added", result.body)
+
+    def test_a_planned_source_version_with_other_bytes_on_the_registry_is_not_promoted(self):
+        other = sha(tgz({"hl7.fhir.r4.core": "4.0.1"}))
+        result = self.ws.run(registry(hl7_fhir_au_ps={"1.1.0-draft": {"hl7.fhir.r4.core": "4.0.1"}}))
+        self.assertFalse(result.changed)
+        self.assertEqual(result.plan.differs, {"hl7.fhir.au.ps#1.1.0-draft": other})
+        self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE, "the entry keeps its source")
+        self.assertTrue(any(line.startswith("differs: hl7.fhir.au.ps#1.1.0-draft") for line in result.logs))
+
+    def branch_build(self, registry_body: bytes | None) -> tuple[Path, bytes]:
+        """The workspace with an AU Core branch build vendored for smile; the
+        registry has the version with registry_body (None: not at all)."""
+        body = tgz({}, "hl7.fhir.au.core", "3.0.0-ci-build")
+        line = (f"  - {{package: hl7.fhir.au.core, version: 3.0.0-ci-build, source: {BRANCH}, sha256: {sha(body)}, "
+                "vendored_file: ig-packages/hl7.fhir.au.core-3.0.0-ci-build.tgz, targets: [smile]}\n")
+        self.workspace(CATALOGUE.replace("      confirmed: 2026-12-01\n\n", "      confirmed: 2026-12-01\n" + line + "\n", 1))
+        root = self.ws.catalogue.parent
+        (root / "ig-packages").mkdir()
+        vendored = root / "ig-packages" / "hl7.fhir.au.core-3.0.0-ci-build.tgz"
+        vendored.write_bytes(body)
+        served = registry()
+        self.reg = served
+        if registry_body is not None:
+            served.packages["hl7.fhir.au.core"]["3.0.0-ci-build"] = {}
+
+            def fetch(url: str) -> bytes:
+                if url.endswith("/hl7.fhir.au.core/3.0.0-ci-build"):
+                    return registry_body
+                return served(url)
+            self.reg = fetch
+        return vendored, body
+
+    def run_with_root(self):
+        with mock.patch.object(c, "REPO_ROOT", self.ws.catalogue.parent):
+            return self.ws.run(self.reg)
+
+    def test_a_branch_build_the_registry_publishes_with_the_same_bytes_is_promoted(self):
+        vendored, body = self.branch_build(registry_body=tgz({}, "hl7.fhir.au.core", "3.0.0-ci-build"))
+        result = self.run_with_root()
+        self.assertEqual([c.entry_ref(e) for e in result.plan.promotions], ["hl7.fhir.au.core#3.0.0-ci-build"])
+        e = next(x for x in self.ws.data()["entries"] if x["version"] == "3.0.0-ci-build")
+        self.assertNotIn("source", e)
+        self.assertNotIn("vendored_file", e)
+        self.assertEqual(e["sha256"], sha(body))
+        self.assertFalse(vendored.exists(), "the committed package is deleted")
+        self.assertIn("apply `smile/terraform` after the merge", result.body)
+
+    def test_a_branch_build_published_with_other_bytes_stays_vendored(self):
+        vendored, _ = self.branch_build(registry_body=tgz({"hl7.fhir.r4.core": "4.0.1"}, "hl7.fhir.au.core",
+                                                          "3.0.0-ci-build"))
+        result = self.run_with_root()
+        self.assertEqual(result.plan.promotions, [])
+        self.assertIn("hl7.fhir.au.core#3.0.0-ci-build", result.plan.differs)
+        self.assertTrue(vendored.exists())
+
+    def test_a_branch_build_is_neither_the_floor_nor_the_source_of_targets(self):
+        self.branch_build(registry_body=None)
+        self.ws.catalogue.write_text(self.ws.catalogue.read_text().replace("3.0.0-ci-build", "3.1.0-ci-build"))
+        (self.ws.catalogue.parent / "ig-packages" / "hl7.fhir.au.core-3.0.0-ci-build.tgz").rename(
+            self.ws.catalogue.parent / "ig-packages" / "hl7.fhir.au.core-3.1.0-ci-build.tgz")
+        body = tgz({}, "hl7.fhir.au.core", "3.1.0-ci-build")
+        self.ws.catalogue.write_text(re.sub(r"(3\.1\.0-ci-build, source: \S+, sha256: )[0-9a-f]+",
+                                            lambda m: m[1] + sha(body), self.ws.catalogue.read_text()))
+        (self.ws.catalogue.parent / "ig-packages" / "hl7.fhir.au.core-3.1.0-ci-build.tgz").write_bytes(body)
+        self.reg = registry(hl7_fhir_au_core={"3.0.1": {}})
+        result = self.run_with_root()
+        added = [a.entry for a in result.plan.additions]
+        self.assertEqual([e["version"] for e in added], ["3.0.1"], "3.1.0-ci-build is no release: 3.0.1 is new")
+        self.assertEqual(added[0]["targets"], ["smile", "tx-dev", "inferno-dev", "inferno"],
+                         "the targets of 3.0.0-preview1, not the branch build's")
+
+
 class TextEditTests(unittest.TestCase):
     """edit_text against hand-made plans, for cases a watcher run cannot reach."""
 
@@ -470,7 +592,7 @@ class TextEditTests(unittest.TestCase):
         for package in ("yes.no", "null.x", "true.false", "on.off", "y.n", "no.null"):
             with self.subTest(package=package):
                 self.assertTrue(c.is_package_id(package))
-                added = {"package": package, "version": "1.0.0", "targets": ["tx-dev"]}
+                added = {"package": package, "version": "1.0.0", "sha256": PIN, "targets": ["tx-dev"]}
                 p = w.Plan(additions=[w.Addition(added, {})], new_packages={package: {"title": "T"}})
                 new = c.load(w.edit_text(CATALOGUE, data, p))
                 self.assertEqual(new["packages"][package], {"title": "T"})

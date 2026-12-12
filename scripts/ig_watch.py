@@ -22,11 +22,17 @@ A package packages.fhir.org cannot answer for (a 404 for a package staged
 before its first publication, or an outage) is logged, skipped and listed in
 the PR body and run summary; the run fails only if no package could be read.
 
-A version the catalogue already holds as a planned release is not added
-again. If that planned entry names a source outside the registry (a staging
-package), the entry now comes from the registry; its planned block stays
-until aehrc/sparked-status shows the version through every release stage
-(igs.schema.json).
+Each new entry carries the sha256 of its package as packages.fhir.org serves
+it to the run, and a planned registry entry gains one once it is published
+(ADR 0005, third amendment).
+
+A version the catalogue already holds as a planned release, or as a branch
+build, is not added again. If that entry names a source outside the registry,
+it now comes from the registry when the registry serves the bytes it pins: its
+source (and a branch build's vendored_file, whose file is deleted) goes, and a
+planned block stays until aehrc/sparked-status shows the version through every
+release stage (igs.schema.json). When the registry's bytes differ, nothing
+changes and the PR body says so.
 
 igs.yaml is edited as text, so its comments and layout survive, and the
 result is parsed back and compared with the intended data before anything is
@@ -147,8 +153,16 @@ class Addition:
 @dataclass
 class Plan:
     additions: list[Addition] = field(default_factory=list)
-    promotions: list[dict] = field(default_factory=list)  # planned entries now on the registry, source dropped
+    # Entries now on the registry with the bytes they pin, source (and any
+    # vendored_file) dropped: planned ones, and branch builds.
+    promotions: list[dict] = field(default_factory=list)
     published_planned: list[dict] = field(default_factory=list)  # planned entries now on the registry, unchanged
+    # <package>#<version>: sha256 to write on an entry that has none (a planned
+    # version now published, or a promotion of one).
+    pins: dict[str, str] = field(default_factory=dict)
+    # Entries with a source whose version the registry now has with other bytes
+    # than they pin: not promoted. <package>#<version>: the registry's sha256.
+    differs: dict[str, str] = field(default_factory=dict)
     ignored: list[str] = field(default_factory=list)  # <package>#<version> a watch.ignore list skipped
     unwatched: list[str] = field(default_factory=list)  # packages with watch.enabled false
     skipped: dict[str, str] = field(default_factory=dict)  # package: why packages.fhir.org could not be read
@@ -157,10 +171,15 @@ class Plan:
     new_packages: dict[str, dict] = field(default_factory=dict)  # package id: its `packages` line, new to igs.yaml
 
     def empty(self) -> bool:
-        return not (self.additions or self.promotions)
+        return not (self.additions or self.promotions or self.pins)
+
+    def removed_files(self) -> list[str]:
+        """The vendored packages promoted entries no longer need."""
+        return [e["vendored_file"] for e in self.promotions if "vendored_file" in e]
 
 
 def new_entry(package: str, version: str, after: dict, targets: list[str]) -> dict:
+    """A new registry entry. Its sha256 is added once the package is read."""
     entry = {"package": package, "version": version, "targets": list(targets)}
     if "smile" in targets:
         # The install mode and dependency fetch are per package (STORE_ONLY
@@ -170,6 +189,11 @@ def new_entry(package: str, version: str, after: dict, targets: list[str]) -> di
         if smile:
             entry["smile"] = smile
     return entry
+
+
+def registry_sha256(entry: dict, fetch: c.Fetch) -> str:
+    """The sha256 of the entry's version as packages.fhir.org serves it."""
+    return c.sha256_hex(fetch(c.source_url({"package": entry["package"], "version": entry["version"]})))
 
 
 def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
@@ -195,23 +219,51 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
         ignore = set(settings.get("ignore", []))
         catalogued = {e["version"] for e in held}
         for e in held:
-            if "planned" in e and e["version"] in published:
-                if c.is_registry(e):
-                    out.published_planned.append(e)
-                elif e["version"] in ignore:
-                    log(f"ignore: {c.entry_ref(e)} keeps its source (watch.ignore)")
-                    out.ignored.append(c.entry_ref(e))
-                else:
-                    out.promotions.append(e)
+            r = c.entry_ref(e)
+            if e["version"] not in published or not ("planned" in e or c.is_branch_build(e)):
+                continue
+            if c.is_registry(e):
+                out.published_planned.append(e)
+                if "sha256" not in e:
+                    try:
+                        out.pins[r] = registry_sha256(e, fetch)
+                    except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
+                        log(f"skip: {r}: its package could not be read from packages.fhir.org ({err})")
+                continue
+            if e["version"] in ignore:
+                log(f"ignore: {r} keeps its source (watch.ignore)")
+                out.ignored.append(r)
+                continue
+            # Promoted only when the registry serves the bytes the entry pins:
+            # then nothing a target installs changes but where it reads them.
+            try:
+                got = registry_sha256(e, fetch)
+            except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
+                log(f"skip: {r}: its package could not be read from packages.fhir.org ({err})")
+                continue
+            if "sha256" in e and got != e["sha256"]:
+                log(f"differs: {r} is on packages.fhir.org with sha256 {got}, not the {e['sha256']} it pins; "
+                    "not promoted")
+                out.differs[r] = got
+                continue
+            if "sha256" not in e:
+                out.pins[r] = got
+            out.promotions.append(e)
         # A planned version not on the registry yet is not the floor: a release
         # before it (a fix to the current one) is still new. A package whose
         # only entry is planned and unpublished takes that entry's release.
-        known = [e for e in held if "planned" not in e or e["version"] in published]
+        # Nor is a branch build, whose version label is the branch's, not a
+        # release's.
+        known = [e for e in held
+                 if ("planned" not in e and not c.is_branch_build(e)) or e["version"] in published]
         floor = max(release(e["version"]) for e in known or held)
         # Only a published release hides its prereleases: a planned 3.0.0 must
         # not hide a 3.0.0-preview2 that arrives before it.
         releases = {release(e["version"]) for e in known if not is_prerelease(e["version"])}
-        after = newest([e for e in held if "retired" not in e] or held)
+        # A new version copies the targets of the newest entry, not of a branch
+        # build (smile only, by rule).
+        regular = [e for e in held if "retired" not in e and not c.is_branch_build(e)]
+        after = newest(regular or [e for e in held if "retired" not in e] or held)
         targets = settings.get("targets") or after["targets"]
         for version in sorted(published - catalogued, key=listing_key):
             if release(version) < floor:
@@ -223,8 +275,17 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
                 log(f"ignore: {r} (watch.ignore)")
                 out.ignored.append(r)
                 continue
-            out.additions.append(Addition(new_entry(package, version, after, targets), after,
-                                          targets_from_watch="targets" in settings))
+            entry = new_entry(package, version, after, targets)
+            try:
+                pin = registry_sha256(entry, fetch)
+            except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
+                log(f"skip: {r}: listed on packages.fhir.org, but its package could not be read ({err})")
+                out.skipped[r] = f"listed, but its package could not be read: {err}"
+                continue
+            # The pin goes after the version, where igs.yaml writes it.
+            entry = {"package": package, "version": version, "sha256": pin,
+                     **{k: v for k, v in entry.items() if k not in ("package", "version")}}
+            out.additions.append(Addition(entry, after, targets_from_watch="targets" in settings))
     if out.skipped and not read:
         raise WatchError("packages.fhir.org could not be read for any package: "
                          + "; ".join(f"{k} ({v})" for k, v in out.skipped.items()))
@@ -263,6 +324,9 @@ def planned_data(data: dict, p: Plan) -> dict:
     for e in p.promotions:
         target = next(x for x in entries if c.entry_ref(x) == c.entry_ref(e))
         del target["source"]
+        target.pop("vendored_file", None)
+    for r, sha in p.pins.items():
+        next(x for x in entries if c.entry_ref(x) == r)["sha256"] = sha
     for e in p.cleared_defaults:
         target = next(x for x in entries if c.entry_ref(x) == c.entry_ref(e))
         del target["unversioned_default"]
@@ -347,6 +411,20 @@ def _end_line(node: yaml.Node, lines: list[str]) -> int:
     return line
 
 
+def pin_edit(node: yaml.MappingNode, sha: str, lines: list[str], starts: list[int],
+             after_source: bool = True) -> tuple[int, int, str]:
+    """The edit that adds `sha256: <sha>` to an entry: in a flow entry after its
+    source (when after_source and it has one) or its version, in a block entry
+    as a line after that key's line."""
+    pairs = {k.value: (k, v) for k, v in node.value}
+    key, value = pairs["source"] if after_source and "source" in pairs else pairs["version"]
+    # flow() quotes a hash YAML would read as a number (all digits, say).
+    if node.flow_style:
+        return value.end_mark.index, value.end_mark.index, f", sha256: {flow(sha)}"
+    at = starts[_end_line(value, lines) + 1]
+    return at, at, f"{' ' * key.start_mark.column}sha256: {flow(sha)}\n"
+
+
 def edit_text(text: str, data: dict, p: Plan) -> str:
     """Apply the plan to igs.yaml's text, keeping its comments and layout."""
     lines = text.splitlines(keepends=True)
@@ -375,6 +453,11 @@ def edit_text(text: str, data: dict, p: Plan) -> str:
 
     for e in p.promotions:
         drop_key(by_ref[c.entry_ref(e)], "source")
+        if "vendored_file" in e:
+            drop_key(by_ref[c.entry_ref(e)], "vendored_file")
+    promoted = {c.entry_ref(e) for e in p.promotions}
+    for r, sha in p.pins.items():
+        edits.append(pin_edit(by_ref[r], sha, lines, starts, after_source=r not in promoted))
     for e in p.cleared_defaults:
         drop_key(by_ref[c.entry_ref(e)], "unversioned_default")
 
@@ -411,12 +494,12 @@ def edit_text(text: str, data: dict, p: Plan) -> str:
 # ---------------------------------------------------------------- PR body
 
 
-def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -> list[str]:
-    url = c.package_url(entry)
+def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch,
+                     files: c.Files | None = None) -> list[str]:
     try:
-        declared = c.declared_dependencies(fetch(url))
+        declared = c.declared_dependencies(c.package_bytes(entry, fetch, files))
     except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError, urllib.error.URLError) as err:
-        return [f"  - could not read package.json from {url} (`{c.shown(err)}`)"]
+        return [f"  - could not read package.json from {c.package_where(entry)} (`{c.shown(err)}`)"]
     if not declared:
         return ["  - none declared"]
     # The names and versions come from the package's package.json: only those
@@ -457,6 +540,8 @@ def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -
 
 def pr_title(p: Plan, data: dict) -> str:
     names = [f"{data['packages'][a.entry['package']]['title']} {a.entry['version']}" for a in p.additions]
+    if not names and not p.promotions:
+        return "Pin the sha256 of IG versions now on packages.fhir.org"
     if not names:
         return "Take planned IG versions from packages.fhir.org"
     return "Add " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]) + " to the IG catalogue"
@@ -484,6 +569,7 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
             out.append(f"### {title} {e['version']} (`{c.entry_ref(e)}`)")
             out.append("")
             out.append(f"- Registry: https://packages.fhir.org/{e['package']}/{e['version']}")
+            out.append(f"- sha256: `{e['sha256']}`, of the package as packages.fhir.org served it to this run")
             why = "watch.targets in igs.yaml" if a.targets_from_watch else f"copied from {a.after['version']}"
             out.append(f"- Targets: {', '.join(e['targets'])} ({why})")
             if "smile" in e:
@@ -492,14 +578,41 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
             out.extend(dependency_lines(e, new, added, fetch))
             out.append("")
     if p.promotions:
-        out.append("## Planned versions now on packages.fhir.org")
+        out.append("## Versions now on packages.fhir.org")
         out.append("")
-        out.append("These planned entries named a source outside the registry; they now come from the registry. "
-                   "Their `planned` block stays until sparked-status shows the version through every release "
-                   "stage. Check that any `smile.package_url` still names the copy Smile should install.")
+        out.append("These entries named a source outside the registry; packages.fhir.org now serves the same "
+                   "bytes (the sha256 each pins), so they come from the registry. A `planned` block stays until "
+                   "sparked-status shows the version through every release stage. Check that any "
+                   "`smile.package_url` still names the copy Smile should install.")
         out.append("")
         for e in p.promotions:
             out.append(f"- `{c.entry_ref(e)}` (was `{e['source']}`)")
+        vendored = [e for e in p.promotions if "vendored_file" in e]
+        if vendored:
+            out.append("")
+            out.append("The vendored packages of " + ", ".join(f"`{c.entry_ref(e)}`" for e in vendored)
+                       + " are deleted from `ig-packages/`. For a smile entry the seed's packageUrl moves to the "
+                       "registry, which rolls aucore without a reinstall (HAPI holds the package already), and its "
+                       "copyFiles source and Terraform object go: **apply `smile/terraform` after the merge**, so "
+                       "the object is deleted once no pod fetches it.")
+        out.append("")
+    if p.differs:
+        out.append("## On packages.fhir.org with other bytes")
+        out.append("")
+        out.append("packages.fhir.org has these versions with a sha256 other than the one the entry pins, so they "
+                   "are not moved to the registry. A person decides: keep the pinned build, or replace the entry "
+                   "(and, on a target that installed it, the package) by hand.")
+        out.append("")
+        for r, sha in sorted(p.differs.items()):
+            out.append(f"- `{r}`: packages.fhir.org has `{sha}`")
+        out.append("")
+    if p.pins:
+        out.append("## sha256 added")
+        out.append("")
+        out.append("These versions are now on packages.fhir.org; their sha256, of the package as served to this "
+                   "run, is added:")
+        out.append("")
+        out.extend(f"- `{r}`: `{sha}`" for r, sha in sorted(p.pins.items()))
         out.append("")
     out.extend(not_checked_lines(p))
     out.append("## Catalogue checks after this change")
@@ -562,6 +675,10 @@ def run_summary(result: "Result") -> str:
         out.append(f"- add `{c.entry_ref(a.entry)}`, targets {', '.join(a.entry['targets'])}")
     for e in p.promotions:
         out.append(f"- from packages.fhir.org now: `{c.entry_ref(e)}`")
+    for r in sorted(p.pins):
+        out.append(f"- sha256 added: `{r}`")
+    for r in sorted(p.differs):
+        out.append(f"- not promoted, other bytes on packages.fhir.org: `{r}`")
     out.append("")
     out.extend(not_checked_lines(p))
     return "\n".join(out) + "\n"
@@ -597,6 +714,7 @@ def run(*, catalogue: Path = c.CATALOGUE, rendered: Path = c.RENDERED, events_di
     found = c.problems(data, seeded=seeded)
     if found:
         raise WatchError("igs.yaml has problems on main; fix them first: " + "; ".join(found))
+    fetch = cached(fetch)
     p = plan(data, fetch, log=log)
     for e in p.published_planned:
         log(f"published: planned {c.entry_ref(e)} is on packages.fhir.org; igs.yaml already holds it")
@@ -610,6 +728,8 @@ def run(*, catalogue: Path = c.CATALOGUE, rendered: Path = c.RENDERED, events_di
         log(f"add: {c.entry_ref(a.entry)} targets {', '.join(a.entry['targets'])}")
     for e in p.promotions:
         log(f"from the registry now: {c.entry_ref(e)} (was {e['source']})")
+    for r, sha in p.pins.items():
+        log(f"sha256 added: {r} {sha}")
     problems = c.problems(new, seeded=seeded)
     result = Result(plan=p, title=pr_title(p, new), body=pr_body(p, new, fetch, problems, run_url))
     if dry_run:
@@ -618,7 +738,22 @@ def run(*, catalogue: Path = c.CATALOGUE, rendered: Path = c.RENDERED, events_di
     catalogue.write_text(new_text, encoding="utf-8")
     rendered.write_text(c.render_json(new, events_dir), encoding="utf-8")
     log(f"wrote {catalogue.name} and {rendered.name}")
+    for rel in p.removed_files():
+        (catalogue.parent / rel).unlink(missing_ok=True)
+        log(f"removed {rel}")
     return result
+
+
+def cached(fetch: c.Fetch) -> c.Fetch:
+    """fetch, reading each URL once (a new version's package is read for its
+    sha256 and again for the PR body)."""
+    seen: dict[str, bytes] = {}
+
+    def get(url: str) -> bytes:
+        if url not in seen:
+            seen[url] = fetch(url)
+        return seen[url]
+    return get
 
 
 def main(argv: list[str] | None = None) -> int:
