@@ -65,6 +65,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "4.2.0-preview",
+      "sha256": "2314f747d00aac17674456a78fe0583737c6b9606fe11508996ddd3a80faaf23",
       "targets": [
         "tx-dev"
       ],
@@ -75,6 +76,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "4.2.1-preview",
+      "sha256": "979ba5f4a3e42c681a893e7b3a8093e4219fa3b717e84caadefe3d3ff42ea9db",
       "targets": [
         "tx-dev"
       ],
@@ -85,6 +87,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "4.2.2-ballot",
+      "sha256": "7afdacb59ab019a2e8b8d5e53d4420d453e19455a37629c69c1a853131f06d62",
       "targets": [
         "tx-dev"
       ],
@@ -95,6 +98,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "4.2.2-preview",
+      "sha256": "45638aa573c95c0e2c7d9efbd9f03325f8fda18ed0668b052d14f1c8c9ee4bff",
       "targets": [
         "tx-dev"
       ],
@@ -105,6 +109,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "5.1.0-preview",
+      "sha256": "2b76786483ed76285e13e62f9172dd2bdca009029bd328c761a88087ef80a3db",
       "targets": [
         "tx-dev"
       ],
@@ -115,6 +120,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "6.0.0-draft",
+      "sha256": "9b87c80f3ad1e746f8552d095300394706cd57fb7dfad39a30d116efb45ee03a",
       "targets": [
         "tx-dev"
       ],
@@ -125,6 +131,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "6.0.0-ballot",
+      "sha256": "7fa1cccfcd7d8fc874bcf1502f304ffe6249244ebd5feb27e2b07cb33a93d0ff",
       "targets": [
         "tx-dev"
       ],
@@ -135,6 +142,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "6.0.0-preview",
+      "sha256": "59baee7c20c55a71625f5f4b653f536bab7705fa390a29f4742d1c698f8964ca",
       "targets": [
         "tx-dev"
       ],
@@ -145,6 +153,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "6.0.0",
+      "sha256": "dfafe7d6891b784b610c393a4d65ab81f4bfc9093eabdd061c164b7e53437151",
       "targets": [
         "smile",
         "tx-dev"
@@ -153,6 +162,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "6.1.1-draft",
+      "sha256": "ba64f2b420a050578a0156dd8ddecb30a7334c7bc6bb3aa6a549bc70290f00ae",
       "targets": [
         "smile",
         "tx-dev"
@@ -161,6 +171,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "7.0.0-ballot1",
+      "sha256": "2c76fa4b1400212471089c686c02220437e402c1c968bf3b7dd1a04088fbd33e",
       "targets": [
         "smile",
         "tx-dev"
@@ -169,6 +180,7 @@
     {
       "package": "hl7.fhir.au.base",
       "version": "7.0.0-preview1",
+      "sha256": "f2e38cc01ddda7d02778b93722f3b7d4e164315bb1d7763051218b898a252c5e",
       "targets": [
         "smile",
         "tx-dev"
@@ -178,6 +190,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "0.3.0-ballot",
+      "sha256": "f6d4860e22ac455dacc9729774f2961fde8221a46e409285df181221bbb38a1d",
       "targets": [
         "tx-dev"
       ],
@@ -189,6 +202,7 @@
       "package": "hl7.fhir.au.core",
       "version": "0.4.0-preview",
       "source": "https://hl7.org.au/fhir/core/0.4.0-preview/package.tgz",
+      "sha256": "619122c379ee18c4df2c43ee24fbc782015074cdef14e6e24718e12813d4f730",
       "targets": [
         "tx-dev"
       ],
@@ -199,6 +213,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "1.0.0-ballot",
+      "sha256": "33b395fc2883ab6ee10a865f50b7119a0180d9825a6a1acd1755b1ae33e74683",
       "targets": [
         "tx-dev"
       ],
@@ -209,6 +224,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "1.0.0-preview",
+      "sha256": "860a5255ebd1561e069b23a3e8fc11b2a262e8762c1315efabda8335accffc39",
       "targets": [
         "tx-dev"
       ],
@@ -219,6 +235,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "1.0.0",
+      "sha256": "26b3e5ea603957ca7cbf3cd04a171fe689bf180a03364dcfe0d576346c311a60",
       "targets": [
         "inferno-dev",
         "inferno"
@@ -227,6 +244,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "1.1.0-preview",
+      "sha256": "65135192911e72ec1f9f77725033a4eef0deed484562f712a846ef73bcbd9398",
       "targets": [
         "tx-dev"
       ],
@@ -237,6 +255,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "2.0.0-draft",
+      "sha256": "827ba915b7c5f07d1762dc62eeb1e7c03128c16f429274b0e17c770c2cb8ea68",
       "targets": [
         "tx-dev"
       ],
@@ -247,6 +266,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "2.0.0-ballot",
+      "sha256": "18f859e33401006e4df50a2ec088227fb97908c752ebae7699020de8d734bdd7",
       "targets": [
         "tx-dev"
       ],
@@ -257,6 +277,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "2.0.0-preview",
+      "sha256": "9e22d2cc8380ce9369ac071f615f422ca781fc0ffb495969577ff6530088fd41",
       "targets": [
         "tx-dev"
       ],
@@ -267,6 +288,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "2.0.0",
+      "sha256": "e202166028f370013a494b64edda891cedc021b6b85fae0fd2782812f5fb64cf",
       "targets": [
         "smile",
         "tx-dev",
@@ -277,6 +299,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "2.1.0-draft",
+      "sha256": "2bb76e226d3fdc844ab0df52ff224fa3239db9c9e0bbfbbe87212d013ee41b40",
       "targets": [
         "smile",
         "tx-dev"
@@ -285,6 +308,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "3.0.0-ballot1",
+      "sha256": "aef0b97e30a0376af1d4df096cfd7ba768b2ed377df6b3517e0c68365078cfa8",
       "targets": [
         "smile",
         "tx-dev"
@@ -293,6 +317,7 @@
     {
       "package": "hl7.fhir.au.core",
       "version": "3.0.0-preview1",
+      "sha256": "295fc12b347c09640ccf7978532035694c76ed15ed557b6d1d3cc2561276fe1d",
       "targets": [
         "smile",
         "tx-dev",
@@ -315,6 +340,7 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "0.1.0-preview",
+      "sha256": "02887bdd5d7d60fef31e966b802a3d6f7c4ccd401472066f32deec2b58e1545b",
       "targets": [
         "tx-dev"
       ],
@@ -326,6 +352,7 @@
       "package": "hl7.fhir.au.ps",
       "version": "0.2.0-preview",
       "source": "https://hl7.org.au/fhir/ps/0.2.0-preview/package.tgz",
+      "sha256": "b87d822f88d15fa7045b92a9694c5af26e2af935e36f311bf8d2a78147a23afc",
       "targets": [
         "tx-dev"
       ],
@@ -337,6 +364,7 @@
       "package": "hl7.fhir.au.ps",
       "version": "0.3.0-ballot",
       "source": "https://hl7.org.au/fhir/ps/0.3.0-ballot/package.tgz",
+      "sha256": "88f44253849a0d515e531ba8904d72275fec207f71936370f914485a0a040da8",
       "targets": [
         "tx-dev"
       ],
@@ -348,6 +376,7 @@
       "package": "hl7.fhir.au.ps",
       "version": "0.4.0-draft",
       "source": "https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz",
+      "sha256": "adde055b7fdbcc05a954a3beecffb5b223f7b3fad6bc3e23fae9412909fd927b",
       "targets": [
         "tx-dev"
       ],
@@ -358,6 +387,7 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "0.5.0-preview",
+      "sha256": "58f55ef051a45f0729c318315dfc3b2afcaf1e8077681c37471c1e08a52668b6",
       "targets": [
         "tx-dev"
       ],
@@ -368,6 +398,7 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "1.0.0-ballot",
+      "sha256": "26706d6509bc7bbeb20ca9129d39b8e6bcc46d38d968c1a4ee00bdd473468780",
       "targets": [
         "tx-dev"
       ],
@@ -378,6 +409,7 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "1.0.0-preview",
+      "sha256": "465314519984cff62d2aebd7ba2fa7bbc9c8f8390cf9b3262dcfa601049c8bf2",
       "targets": [
         "tx-dev"
       ],
@@ -388,6 +420,7 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "1.0.0",
+      "sha256": "e781600c697f84b36dfb9a007c70abe1b492432dfcca1c8abd079801c702a7de",
       "targets": [
         "smile",
         "tx-dev",
@@ -398,6 +431,8 @@
     {
       "package": "hl7.fhir.au.ps",
       "version": "1.1.0-draft",
+      "sha256": "3ee41e1fbae5c0aa6a4d361d07bf966940c7f897d7cf80788569f33124a9421f",
+      "vendored_file": "ig-packages/hl7.fhir.au.ps-1.1.0-draft.tgz",
       "targets": [
         "smile",
         "tx-dev",
@@ -405,9 +440,6 @@
         "inferno"
       ],
       "unversioned_default": true,
-      "smile": {
-        "package_url": "file:/home/smile/smilecdr/customerlib/hl7.fhir.au.ps-1.1.0-draft.tgz"
-      },
       "test_data": {
         "set": "AU Patient Summary",
         "repo": "https://github.com/hl7au/au-fhir-test-data",
@@ -423,6 +455,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "0.1.0-ballot",
+      "sha256": "0e4a35cf9839a1be0ea2a5a8b6c92f3fe7916e26fdc7be1f9f1156ce3de585da",
       "targets": [
         "tx-dev"
       ],
@@ -433,6 +466,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "0.2.0-preview",
+      "sha256": "6e57568ccaf9e4093b83d5ec5b8df309a69817a310ed94361f8efe7fb380805b",
       "targets": [
         "tx-dev"
       ],
@@ -443,6 +477,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "0.3.0-preview",
+      "sha256": "e99e075347b58fcc285413601a236914338bbac1793e0865dddb605098cba95f",
       "targets": [
         "tx-dev"
       ],
@@ -453,6 +488,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "0.4.0-preview",
+      "sha256": "9eac4c8fad121e460c17d158c9d1811bbcd4fe4c1a2c7c7e46226f176fdfd314",
       "targets": [
         "tx-dev"
       ],
@@ -463,6 +499,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "1.0.0-ballot",
+      "sha256": "dcf3473ed6904b063e525d7ca4a41c161196874253abacfc151c75189fbe27eb",
       "targets": [
         "tx-dev"
       ],
@@ -473,6 +510,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "1.0.0-preview",
+      "sha256": "76aecb24a5b2322157bb31359a93ee4e3a72cfc844e4a239d05ed6e1c35aa4c2",
       "targets": [
         "tx-dev"
       ],
@@ -483,6 +521,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "1.0.0",
+      "sha256": "8c7c53e05d352bb33109710c19d3c54251fd0075f598d89f0062aca6315125bc",
       "targets": [
         "tx-dev"
       ]
@@ -490,6 +529,7 @@
     {
       "package": "hl7.fhir.au.ereq",
       "version": "1.0.1",
+      "sha256": "e7ee7dab9a6ef18612720bba35af32bb883b8dd727e0feba6fb47be081f09d05",
       "targets": [
         "tx-dev"
       ]
@@ -497,6 +537,7 @@
     {
       "package": "hl7.fhir.uv.ips",
       "version": "2.0.1",
+      "sha256": "7183242b70fb2a9058aa3701fb607517a3c2fd0e3100d1d8c538d744c2adf799",
       "targets": [
         "smile"
       ],
@@ -509,6 +550,7 @@
     {
       "package": "hl7.fhir.uv.smart-app-launch",
       "version": "2.2.0",
+      "sha256": "0bb498dd09677684239f24d279b6da711cd814449f2f473c2970fbe881ec9c70",
       "targets": [
         "smile"
       ]
@@ -516,6 +558,7 @@
     {
       "package": "hl7.terminology.r4",
       "version": "7.5.0",
+      "sha256": "1da3004587602c3f5120061abc2309fef1f96668a477a9964354fa9af6fa6e60",
       "targets": [
         "smile"
       ]
@@ -523,6 +566,7 @@
     {
       "package": "hl7.fhir.uv.ipa",
       "version": "1.1.0",
+      "sha256": "013b9f91683c496fc09eed93a8798b47dcbfb775587890fa3e11253a2409feef",
       "targets": [
         "smile"
       ]
@@ -530,6 +574,7 @@
     {
       "package": "hl7.fhir.uv.xver-r5.r4",
       "version": "0.1.0",
+      "sha256": "7ee6f04d78ced803dd567559a0d178bafbd2d3b71db61bbbf6b15c796a1a664d",
       "targets": [
         "smile"
       ],

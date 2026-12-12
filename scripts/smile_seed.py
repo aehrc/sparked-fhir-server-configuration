@@ -4,11 +4,22 @@
 From the catalogue entries that target smile and are not retired, this writes:
 
   smile/module-config/packages/package-<stem>-<version>.json  one package spec per entry
-  smile/module-config/simplified-multinode.yaml               aucore's startup_installation_specs
+  smile/module-config/simplified-multinode.yaml               aucore's startup_installation_specs,
+                                                              and its copyFiles sources for the
+                                                              vendored packages
   smile/module-config/values-common.yaml                      the mappedFiles registrations
   smile/deploy/mapped-files.yaml                              through render_smile_mapped_files.py
+  smile/terraform/ig-packages.tf                              the upload of each vendored package
 
 smile/terraform/main.tf names no package file: it reads smile/deploy/mapped-files.yaml.
+
+A vendored entry (vendored_file in igs.yaml, ADR 0005, third amendment) reaches
+Smile through the customerlib bucket, as the generator jars do: ig-packages.tf
+uploads ig-packages/<package>-<version>.tgz to /smile/<package>-<version>.tgz
+there, aucore's copyFiles fetches that object into customerlib, and the package
+spec installs it with a file: packageUrl. A new copyFiles source takes the bucket
+of aucore's existing sources (they must all name one); the Terraform names it
+local.customerlib_bucket. Other copyFiles sources (the jars) are kept as they are.
 
 A merge to main is the deploy: Argo CD renders these files and rolls aucore, so
 any byte this script changes restarts Smile CDR, and a bad seed aborts its
@@ -87,6 +98,11 @@ SEED_PREFIX = c.SEED_PREFIX
 SEEDING = mapped.SEEDING
 SPEC_KEY = "package_registry.startup_installation_specs"
 PACKAGE_FILE = mapped.PACKAGE_FILE
+# The Terraform that uploads each vendored package aucore seeds to the
+# customerlib bucket, and the key prefix copyFiles fetches it from there by
+# (the generator jars' prefix).
+TF_FILE = Path("smile") / "terraform" / "ig-packages.tf"
+COPY_PREFIX = "/smile/"
 
 # Seeded entries that install before a dependency they declare, kept because
 # reordering the seed rolls aucore. --check-deps fails on any other, and on an
@@ -130,7 +146,7 @@ def package_json(entry: dict) -> str:
         "installMode": smile.get("install_mode", "STORE_AND_INSTALL"),
         "fetchDependencies": smile.get("fetch_dependencies", False),
     }
-    url = smile.get("package_url") or (None if c.is_registry(entry) else entry["source"])
+    url = c.seed_package_url(entry)
     if url:
         spec["packageUrl"] = url
     return json.dumps(spec, indent=2) + "\n"
@@ -355,14 +371,24 @@ class PackageReader:
     version still missing after its expected date. Any other failure, and any
     failure for a version the registry lists, stops the run."""
 
-    def __init__(self, data: dict, opener: Opener = open_url, log: Callable[[str], None] | None = None):
+    def __init__(self, data: dict, opener: Opener = open_url, log: Callable[[str], None] | None = None,
+                 files: c.Files | None = None):
         self.entries = {c.entry_ref(e): e for e in c.smile_entries(data)}
         self.opener = opener
+        self.files = files
         self.log = log or (lambda line: print(line, file=sys.stderr))
         self.cache: dict[str, dict[str, str] | None] = {}
         self.skipped: list[str] = []
 
     def __call__(self, r: str) -> dict[str, str] | None:
+        if r not in self.cache and "vendored_file" in self.entries[r]:
+            # The committed package, which ig_catalogue.py --check holds to its sha256.
+            entry = self.entries[r]
+            self.log(f"reading declared dependencies of {r} from {entry['vendored_file']}")
+            try:
+                self.cache[r] = c.declared_dependencies(c.vendored_bytes(entry, self.files))
+            except (OSError, ValueError, tarfile.TarError, c.CatalogueError) as err:
+                raise SeedError(f"{r}: could not read package.json from {entry['vendored_file']} ({err})") from err
         if r not in self.cache:
             entry = self.entries[r]
             url = dependency_url(entry, self.log)
@@ -548,6 +574,161 @@ def render_values(text: str, names: list[str]) -> str:
     return out
 
 
+# ---------------------------------------------------------------- vendored packages: copyFiles and Terraform
+
+
+def vendored_smile(data: dict) -> list[dict]:
+    """The smile entries (not retired) whose package is committed, in catalogue order."""
+    return [e for e in c.smile_entries(data) if "vendored_file" in e]
+
+
+def copy_path(entry: dict) -> str:
+    """The object a vendored package is uploaded to in the customerlib bucket,
+    as copyFiles names it: beside the generator jars, under /smile/."""
+    return f"{COPY_PREFIX}{c.vendored_name(entry)}"
+
+
+class CopySources:
+    """aucore's copyFiles.customerlib.sources in simplified-multinode.yaml, line by
+    line. A source whose path is /smile/<name>.tgz is a vendored package's; this
+    adds and drops those and keeps every other line (the generator jars, comments)
+    as it is. Anything it cannot edit line by line raises SeedError."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self.lines = text.split("\n")
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+        node = root
+        self.items: list[tuple[str | None, list[str]]] = []  # (package file name or None, lines)
+        self.at = self.indent = None
+        for key in ("cdrNodes", NODE, "copyFiles", "customerlib", "sources"):
+            node = self._child(node, key)
+            if node is None:
+                return
+        if not isinstance(node, yaml.SequenceNode) or node.flow_style or not node.value:
+            raise SeedError(f"{MULTINODE}: {NODE} copyFiles.customerlib.sources is not a block list of sources")
+        starts = [item.start_mark.line for item in node.value]
+        self.indent = node.value[0].start_mark.column
+        self.buckets = set()
+        for i, item in enumerate(node.value):
+            if not isinstance(item, yaml.MappingNode) or item.flow_style or item.start_mark.column != self.indent:
+                raise SeedError(f"{MULTINODE} line {starts[i] + 1}: a copyFiles source this script cannot edit")
+            fields = {k.value: v.value for k, v in item.value if isinstance(v, yaml.ScalarNode)}
+            # Up to the next source, so a comment between two sources stays with
+            # the one above it; the last ends with its own last line.
+            end = starts[i + 1] - 1 if i + 1 < len(starts) else max(v.end_mark.line for _, v in item.value)
+            self.buckets.add(fields.get("bucket"))
+            path = fields.get("path", "")
+            name = path.removeprefix(COPY_PREFIX) if path.startswith(COPY_PREFIX) and path.endswith(".tgz") else None
+            if name and (set(fields) != {"type", "bucket", "path"} or fields["type"] != "s3"):
+                raise SeedError(f"{MULTINODE} line {starts[i] + 1}: the package source {path} is not a plain "
+                                "type/bucket/path s3 source")
+            self.items.append((name, self.lines[starts[i]:end + 1]))
+        self.first = starts[0]
+        self.last = max(v.end_mark.line for _, v in node.value[-1].value)
+        if len(self.buckets) != 1 or None in self.buckets:
+            raise SeedError(f"{MULTINODE}: {NODE}'s copyFiles sources name {len(self.buckets)} buckets; they share "
+                            "one, the customerlib bucket Terraform uploads to")
+        self.bucket = next(iter(self.buckets))
+
+    @staticmethod
+    def _child(node, key):
+        if not isinstance(node, yaml.MappingNode):
+            return None
+        for k, v in node.value:
+            if k.value == key:
+                return v
+        return None
+
+    def names(self) -> list[str]:
+        return [n for n, _ in self.items if n]
+
+    def render(self, names: list[str]) -> str:
+        """The file with exactly names as package sources: the present ones keep
+        their lines and places, the others go, new ones follow the last source."""
+        if self.indent is None:
+            if names:
+                raise SeedError(f"{MULTINODE}: {NODE} has no copyFiles.customerlib.sources to add "
+                                f"{', '.join(names)} to; add the customerlib block by hand first")
+            return self.text
+        out = [x for n, lines in self.items if n is None or n in names for x in lines]
+        dash, key = " " * (self.indent - 2), " " * self.indent
+        for n in names:
+            if n not in self.names():
+                out += [f"{dash}- type: s3", f"{key}bucket: {self.bucket}", f"{key}path: {COPY_PREFIX}{n}"]
+        return "\n".join(self.lines[:self.first] + out + self.lines[self.last + 1:])
+
+
+def render_copy_sources(text: str, names: list[str]) -> str:
+    """simplified-multinode.yaml with aucore's package sources exactly names,
+    and nothing else in the file changed (checked by parsing both)."""
+    block = CopySources(text)
+    out = block.render(names)
+    if out == text:
+        return out
+
+    def without_packages(doc: str) -> tuple[dict, list]:
+        data = yaml.safe_load(doc)
+        sources = data["cdrNodes"][NODE]["copyFiles"]["customerlib"]["sources"]
+        packages = [s["path"].removeprefix(COPY_PREFIX) for s in sources
+                    if str(s.get("path", "")).startswith(COPY_PREFIX) and str(s["path"]).endswith(".tgz")]
+        data["cdrNodes"][NODE]["copyFiles"]["customerlib"]["sources"] = [
+            s for s in sources if s.get("path", "").removeprefix(COPY_PREFIX) not in packages]
+        return data, packages
+
+    before, _ = without_packages(text)
+    after, got = without_packages(out)
+    if got != [n for n in block.names() if n in names] + [n for n in names if n not in block.names()]:
+        raise SeedError(f"{MULTINODE}: the rendered copyFiles would fetch {', '.join(got) or 'no package'}, "
+                        f"not {', '.join(names)}")
+    if before != after:
+        raise SeedError(f"{MULTINODE}: rendering the copyFiles package sources would change something else")
+    return out
+
+
+TF_HEADER = """\
+# GENERATED by scripts/smile_seed.py from igs.yaml. Do not edit by hand: edit
+# igs.yaml, run the script and commit both. CI (Validate IG Catalogue,
+# smile_seed.py --check) fails a pull request whose copy here is stale.
+#
+# One object per vendored IG package aucore seeds (vendored_file in igs.yaml,
+# ADR 0005, third amendment): the committed ig-packages/<package>-<version>.tgz,
+# uploaded to the customerlib bucket under the key aucore's copyFiles fetches
+# into customerlib (smile/module-config/simplified-multinode.yaml), where its
+# seed installs it with a file: packageUrl. The bucket is local.customerlib_bucket
+# (main.tf).
+#
+# Apply this before merging a catalogue change that adds one: the merge rolls
+# aucore through Argo CD, and a pod whose copyFiles object is missing does not
+# start (the old pod keeps serving).
+"""
+
+
+def tf_name(entry: dict) -> str:
+    return "ig_package_" + re.sub(r"[^a-z0-9]+", "_", c.vendored_name(entry).removesuffix(".tgz").lower()).strip("_")
+
+
+def render_tf(entries: list[dict]) -> str:
+    out = [TF_HEADER]
+    names: dict[str, str] = {}
+    for e in entries:
+        name = tf_name(e)
+        if name in names:
+            raise SeedError(f"{c.entry_ref(e)} and {names[name]} both name the Terraform resource {name}")
+        names[name] = c.entry_ref(e)
+        src = f"../../{e['vendored_file']}"
+        out.append(
+            f'\nresource "aws_s3_object" "{name}" {{\n'
+            f"  bucket = local.customerlib_bucket\n"
+            f'  key    = "{copy_path(e).removeprefix("/")}"\n'
+            f'  source = "{src}"\n'
+            f'  etag   = filemd5("{src}")\n'
+            f"  tags   = local.tags\n"
+            f"}}\n"
+        )
+    return "".join(out)
+
+
 # ---------------------------------------------------------------- the files
 
 
@@ -581,8 +762,22 @@ def render(data: dict, root: Path, declared: Declared,
             dropped.append((name, leaving(data, name, f"{NODE} seeds")))
     seed = [want[r][1] for r in seed_order(data, current_refs, declared, missing)]
     new_multinode = render_multinode(multinode_text, seed)
+    vendored = vendored_smile(data)
+    sources = [c.vendored_name(e) for e in vendored]
+    before = CopySources(new_multinode).names()
+    new_multinode = render_copy_sources(new_multinode, sources)
     if new_multinode != multinode_text:
         writes[MULTINODE] = new_multinode
+    for name in sources:
+        if name not in before:
+            changes.append(f"{NODE} copyFiles fetches {COPY_PREFIX}{name} into customerlib")
+    for name in before:
+        if name not in sources:
+            changes.append(f"{NODE} copyFiles no longer fetches {COPY_PREFIX}{name}")
+    tf = render_tf(vendored)
+    if not (root / TF_FILE).exists() or read(TF_FILE) != tf:
+        writes[TF_FILE] = tf
+        changes.append(f"rendered {TF_FILE}")
 
     # Package files: one per wanted entry, the unseeded ones and the retired ones
     # another node still names as they are, no others.
