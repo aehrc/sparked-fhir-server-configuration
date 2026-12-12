@@ -104,7 +104,6 @@
       "package": "hl7.fhir.au.base",
       "version": "6.0.0",
       "targets": [
-        "smile",
         "tx-dev"
       ]
     },
@@ -202,7 +201,6 @@
       "package": "hl7.fhir.au.core",
       "version": "2.0.0",
       "targets": [
-        "smile",
         "tx-dev",
         "inferno-dev",
         "inferno"
@@ -427,7 +425,10 @@
       "version": "0.1.0",
       "targets": [
         "smile"
-      ]
+      ],
+      "smile": {
+        "install_mode": "STORE_ONLY"
+      }
     }
   ],
   "dependency_overrides": [
@@ -436,8 +437,6 @@
       "version": "5.2.0",
       "served_by": "hl7.fhir.uv.extensions.r4#5.4.1",
       "for": [
-        "hl7.fhir.au.base#6.0.0",
-        "hl7.fhir.au.core#2.0.0",
         "hl7.fhir.uv.ipa#1.1.0",
         "hl7.fhir.uv.xver-r5.r4#0.1.0"
       ],
@@ -475,17 +474,6 @@
       "served_by": "hl7.terminology.r4#7.5.0",
       "for": [
         "hl7.fhir.uv.ipa#1.1.0"
-      ],
-      "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
-    },
-    {
-      "package": "hl7.terminology.r4",
-      "version": "7.0.1",
-      "served_by": "hl7.terminology.r4#7.5.0",
-      "for": [
-        "hl7.fhir.au.base#6.0.0",
-        "hl7.fhir.au.core#2.0.0"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
       "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
@@ -542,6 +530,16 @@
         "hl7.fhir.uv.ipa#1.1.0"
       ],
       "reason": "aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.",
+      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+    },
+    {
+      "package": "hl7.fhir.au.core",
+      "version": "2.0.0",
+      "served_by": "none",
+      "for": [
+        "hl7.fhir.au.ps#1.0.0"
+      ],
+      "reason": "Not served: installing AU Core 2.0.0 (and its AU Base 6.0.0) after 3.0.0-preview1 makes the older profiles the unversioned default, and STORE_ONLY serves only the newest version. AU PS 1.0.0's unversioned references resolve to AU Core 3.0.0-preview1.",
       "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
     }
   ],

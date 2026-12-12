@@ -82,8 +82,7 @@ entries:
   - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
-  # Seeded on aucore as AU Core 2.0.0's base, for AU PS 1.0.0 (#171).
-  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [smile, tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.1.1-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.base, version: 7.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.base
@@ -106,8 +105,7 @@ entries:
   - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
-  # Seeded on aucore because AU PS 1.0.0 declares it (#171).
-  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev, inferno-dev, inferno]}
+  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev, inferno-dev, inferno]}
   - {package: hl7.fhir.au.core, version: 2.1.0-draft, targets: [smile, tx-dev]}
   - {package: hl7.fhir.au.core, version: 3.0.0-ballot1, targets: [smile, tx-dev]}
   - package: hl7.fhir.au.core
@@ -190,10 +188,19 @@ entries:
       package_url: https://hl7.org/fhir/uv/ips/2.0.1/package.tgz
   - {package: hl7.fhir.uv.smart-app-launch, version: 2.2.0, targets: [smile]}
   - {package: hl7.terminology.r4, version: 7.5.0, targets: [smile]}
-  # Declared by AU Core 2.1.0-draft and later, AU Base 6.0.0 and later, and
-  # IPS 2.0.1; never seeded before #171.
+  # Declared by AU Core 2.1.0-draft and later and IPS 2.0.1. Already in the
+  # package cache through IPS's fetchDependencies; seeded so it does not
+  # depend on that. No canonical URL overlaps another package (#171).
   - {package: hl7.fhir.uv.ipa, version: 1.1.0, targets: [smile]}
-  - {package: hl7.fhir.uv.xver-r5.r4, version: 0.1.0, targets: [smile]}
+  # Declared by AU Base 6.0.0 and later. STORE_ONLY: 205 of its CodeSystems
+  # are older copies of HL7 Terminology ones, which would become the
+  # unversioned default if installed; from the package cache, the repository
+  # copies win (#171).
+  - package: hl7.fhir.uv.xver-r5.r4
+    version: 0.1.0
+    targets: [smile]
+    smile:
+      install_mode: STORE_ONLY
 
 # A dependency a smile entry declares, served by another package version
 # (served_by: <package>#<version>, itself a smile entry or provided_by_smile)
@@ -210,8 +217,6 @@ dependency_overrides:
     version: 5.2.0
     served_by: hl7.fhir.uv.extensions.r4#5.4.1
     for:
-      - hl7.fhir.au.base#6.0.0
-      - hl7.fhir.au.core#2.0.0
       - hl7.fhir.uv.ipa#1.1.0
       - hl7.fhir.uv.xver-r5.r4#0.1.0
     reason: &ext-reason >-
@@ -248,14 +253,6 @@ dependency_overrides:
       (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev
       (remote_term_svc).
     record: &rule-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
-  - package: hl7.terminology.r4
-    version: 7.0.1
-    served_by: hl7.terminology.r4#7.5.0
-    for:
-      - hl7.fhir.au.base#6.0.0
-      - hl7.fhir.au.core#2.0.0
-    reason: *tho-reason
-    record: *rule-record
   - package: hl7.terminology.r4
     version: 7.1.0
     served_by: hl7.terminology.r4#7.5.0
@@ -294,4 +291,15 @@ dependency_overrides:
     served_by: hl7.fhir.uv.smart-app-launch#2.2.0
     for: [hl7.fhir.uv.ipa#1.1.0]
     reason: aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.
+    record: *rule-record
+
+  - package: hl7.fhir.au.core
+    version: 2.0.0
+    served_by: none
+    for: [hl7.fhir.au.ps#1.0.0]
+    reason: >-
+      Not served: installing AU Core 2.0.0 (and its AU Base 6.0.0) after 3.0.0-preview1
+      makes the older profiles the unversioned default, and STORE_ONLY serves
+      only the newest version. AU PS 1.0.0's unversioned references resolve to
+      AU Core 3.0.0-preview1.
     record: *rule-record

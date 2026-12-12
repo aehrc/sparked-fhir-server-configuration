@@ -142,25 +142,7 @@ mappedFiles:
       {
         "name": "hl7.fhir.uv.xver-r5.r4",
         "version": "0.1.0",
-        "installMode": "STORE_AND_INSTALL",
-        "fetchDependencies": false
-      }
-  package-au-base-6.0.0.json:
-    path: /home/smile/smilecdr/classes/config_seeding
-    data: |
-      {
-        "name": "hl7.fhir.au.base",
-        "version": "6.0.0",
-        "installMode": "STORE_AND_INSTALL",
-        "fetchDependencies": false
-      }
-  package-aucore-2.0.0.json:
-    path: /home/smile/smilecdr/classes/config_seeding
-    data: |
-      {
-        "name": "hl7.fhir.au.core",
-        "version": "2.0.0",
-        "installMode": "STORE_AND_INSTALL",
+        "installMode": "STORE_ONLY",
         "fetchDependencies": false
       }
   smart-post-authorize.js:
