@@ -31,7 +31,7 @@ Anonymous access (no auth): Read and search AU Core test data only. No write cap
 
 SMART on FHIR (with authorization): Read on the shared `DEFAULT` partition, which is read-only for participants with or without a token. For the December 2026 event there is one shared, read-only SMART App Launch client, `connectathon-2026-12`, with the shared login user `connectathon-user` (password on the venue slides or by Zulip direct message from the Sparked team). Sandboxes are not offered at this event, so there is nowhere on the Sparked server to write.
 
-Participant guide: https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md
+Participant guide: https://github.com/aehrc/sparked-server-configuration/blob/main/docs/participants/2026-12-melbourne.md
 
 SMART Endpoints:
 - Authorize: https://smile.sparked-fhir.com/aucore/smartauth/oauth/authorize
@@ -58,7 +58,7 @@ Copy the content below into the new page:
 
 The Sparked Dev FHIR Server (`smile.sparked-fhir.com`) supports SMART on FHIR for connecting third-party applications. This is a separate system from the HL7 AU Reference Server (`fhir.hl7.org.au`).
 
-This page describes how to register your SMART App client and connect to the Sparked Dev FHIR Server. For the December 2026 Melbourne connectathon, start with the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md): sandboxes are not offered, and the shared event client `connectathon-2026-12` (below) needs no registration.
+This page describes how to register your SMART App client and connect to the Sparked Dev FHIR Server. For the December 2026 Melbourne connectathon, start with the [participant guide](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/participants/2026-12-melbourne.md): sandboxes are not offered, and the shared event client `connectathon-2026-12` (below) needs no registration.
 
 ## Key Endpoints
 
@@ -135,7 +135,7 @@ Permissions come from the **user** who logs in and authorizes the app (not the c
 - `FHIR_CAPABILITIES`: access to the CapabilityStatement
 - `FHIR_ACCESS_PARTITION_NAME: DEFAULT`: access to the DEFAULT partition
 
-Participant users cannot write to `DEFAULT`. For the December 2026 event, sign in with the shared read-only login user `connectathon-user`; see the [participant guide](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/participants/2026-12-melbourne.md#shared-smart-app-launch-client).
+Participant users cannot write to `DEFAULT`. For the December 2026 event, sign in with the shared read-only login user `connectathon-user`; see the [participant guide](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/participants/2026-12-melbourne.md#shared-smart-app-launch-client).
 
 ## SMART Capabilities
 
@@ -158,7 +158,7 @@ PKCE: the SMART configuration (`.well-known/smart-configuration`) advertises `S2
 
 ### Option 1: GitHub Issue (Recommended)
 
-1. Go to [SMART App Client Registration](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=05-smart-app-registration.yml)
+1. Go to [SMART App Client Registration](https://github.com/aehrc/sparked-server-configuration/issues/new?template=05-smart-app-registration.yml)
 2. Fill out the form:
    - **Client ID**: Unique identifier (e.g., `my-smart-app`)
    - **Client Name**: Human-readable name for your app
@@ -312,5 +312,5 @@ curl -H "Authorization: Bearer ACCESS_TOKEN" \
 
 - [SMART App Launch Specification (HL7)](https://build.fhir.org/ig/HL7/smart-app-launch/app-launch.html)
 - [SmileCDR SMART on FHIR Documentation](https://smilecdr.com/docs/smart/)
-- [Sparked FHIR Server Configuration (GitHub)](https://github.com/aehrc/sparked-fhir-server-configuration)
-- [SMART App Registration Guide (GitHub)](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/SMART-APP-REGISTRATION.md)
+- [Sparked Server Configuration (GitHub)](https://github.com/aehrc/sparked-server-configuration)
+- [SMART App Registration Guide (GitHub)](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/SMART-APP-REGISTRATION.md)

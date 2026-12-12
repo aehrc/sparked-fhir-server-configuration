@@ -31,12 +31,12 @@ rollback), use the **General / Bug / Question** offering.
 
 | Offering | What it's for | Audience | Automation | Target SLA | Raise request |
 |----------|---------------|----------|------------|------------|---------------|
-| [Implementation Guide Release](#implementation-guide-release) | Add, update, or roll back a FHIR IG on the server nodes | Anyone (team assists) | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=01-ig-release-request.yml) |
-| [Configuration Change](#configuration-change) | Change Smile CDR modules, endpoints, security, or settings | Anyone (team assists) | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=02-configuration-change.yml) |
-| [Operational Request](#operational-request) | Load test data, expunge, refresh, restart, backup/restore | Operators & testers | Semi-automated (test-data load) | Hours to days | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=03-operational-request.yml) |
-| [Terminology Content Change](#terminology-content-change) | Add/remove/modify IG packages on tx.dev / tx.hl7 | Technical requestors | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=04-tx-content-change.yml) |
-| [SMART App / OIDC Client Registration](#smart-app--oidc-client-registration) | Register a SMART on FHIR or backend OIDC client | App/backend developers | Semi-automated | 1 to 3 business days | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=05-smart-app-registration.yml) |
-| [General / Bug / Question](#general--bug--question) | Anything not covered above, including rollback | Everyone | Manual (triage) | Best-effort | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=06-general-request.yml) |
+| [Implementation Guide Release](#implementation-guide-release) | Add, update, or roll back a FHIR IG on the server nodes | Anyone (team assists) | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
+| [Configuration Change](#configuration-change) | Change Smile CDR modules, endpoints, security, or settings | Anyone (team assists) | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=02-configuration-change.yml) |
+| [Operational Request](#operational-request) | Load test data, expunge, refresh, restart, backup/restore | Operators & testers | Semi-automated (test-data load) | Hours to days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=03-operational-request.yml) |
+| [Terminology Content Change](#terminology-content-change) | Add/remove/modify IG packages on tx.dev / tx.hl7 | Technical requestors | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=04-tx-content-change.yml) |
+| [SMART App / OIDC Client Registration](#smart-app--oidc-client-registration) | Register a SMART on FHIR or backend OIDC client | App/backend developers | Semi-automated | 1 to 3 business days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=05-smart-app-registration.yml) |
+| [General / Bug / Question](#general--bug--question) | Anything not covered above, including rollback | Everyone | Manual (triage) | Best-effort | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=06-general-request.yml) |
 
 ---
 

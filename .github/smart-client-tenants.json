@@ -14,7 +14,7 @@
           "id": 782737
         }
       ],
-      "source": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/95",
+      "source": "https://github.com/aehrc/sparked-server-configuration/issues/95",
       "docs": "docs/fhirfrog-tenant.md"
     }
   }

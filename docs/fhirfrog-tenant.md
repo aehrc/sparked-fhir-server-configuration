@@ -10,7 +10,7 @@ afterwards. That write requirement is what this tenant exists to serve.
 | `FHIRFROG` (partition 2) | Everything: fixture create, test writes, autodelete teardown | Yes |
 | `DEFAULT` | The curated AU Core dataset and shared conformance resources, read **anonymously** | No, and not reachable with the token either |
 
-Requested in [#95](https://github.com/aehrc/sparked-fhir-server-configuration/issues/95).
+Requested in [#95](https://github.com/aehrc/sparked-server-configuration/issues/95).
 
 The client's authority set is:
 

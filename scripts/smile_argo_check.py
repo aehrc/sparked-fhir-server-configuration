@@ -51,6 +51,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_FILE = "apps/smilecdr.yaml"
+# This repository, as the Application's repoURL may name it: renamed from
+# sparked-fhir-server-configuration on 12 Dec 2026 (ADR 0005); GitHub redirects
+# the old URL, so the Application may still carry it.
+THIS_REPOS = ("aehrc/sparked-server-configuration", "aehrc/sparked-fhir-server-configuration")
 
 # What an Argo CD client-side apply adds to an adopted object, and nothing else.
 ARGO_ANNOTATIONS = {
@@ -65,12 +69,12 @@ ARGO_ANNOTATIONS = {
 def head_report(argo_repo: Path, require_main: bool) -> None:
     """Print which commits are being checked; with require_main, refuse anything but the remote main.
 
-    Argo CD renders sparked-fhir-server-configuration at `main` and sparked-argo
+    Argo CD renders sparked-server-configuration at `main` and sparked-argo
     at `HEAD` when it syncs, not these checkouts. A check of a stale or feature
     checkout says nothing about what a sync applies.
     """
     bad = []
-    for label, repo in (("sparked-fhir-server-configuration", ROOT), ("sparked-argo", argo_repo)):
+    for label, repo in (("sparked-server-configuration", ROOT), ("sparked-argo", argo_repo)):
         def git(*a):
             r = subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)
             if r.returncode != 0:
@@ -99,7 +103,7 @@ def load_app(argo_repo: Path) -> dict:
     refs = {s["ref"]: s for s in app["spec"]["sources"] if s.get("ref")}
     roots = {}
     for name, src in refs.items():
-        if src["repoURL"].rstrip("/").endswith("aehrc/sparked-fhir-server-configuration"):
+        if src["repoURL"].rstrip("/").endswith(THIS_REPOS):
             roots[name] = ROOT
         elif src["repoURL"].rstrip("/").endswith("aehrc/sparked-argo"):
             roots[name] = argo_repo

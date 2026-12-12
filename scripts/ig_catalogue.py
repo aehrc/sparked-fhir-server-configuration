@@ -567,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check-deps", action="store_true", help="check declared dependencies on packages.fhir.org")
     mode.add_argument("--tracking-issues", metavar="OLD", help="the igs.yaml before the change ('-' for none)")
     parser.add_argument("--commit", default="HEAD", help="the commit that made the change (--tracking-issues)")
-    parser.add_argument("--repo", default="aehrc/sparked-fhir-server-configuration",
+    parser.add_argument("--repo", default="aehrc/sparked-server-configuration",
                         help="owner/name for links (--tracking-issues)")
     args = parser.parse_args(argv)
 

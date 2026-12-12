@@ -272,7 +272,7 @@ Before running the GitHub Actions workflow, you can test locally:
 
 ```bash
 # 1. Clone the repo
-cd sparked-fhir-server-configuration
+cd sparked-server-configuration
 
 # 2. Install dependencies
 pip install -r scripts/requirements.txt
@@ -309,7 +309,7 @@ curl -H "Authorization: Basic $SMILECDR_AUTH_BASIC" \
 
 ```bash
 # Make sure you're in the repo root
-cd /path/to/sparked-fhir-server-configuration
+cd /path/to/sparked-server-configuration
 
 # Or specify config directory explicitly
 python scripts/sync_packages.py \

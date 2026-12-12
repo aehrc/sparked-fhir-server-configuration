@@ -820,7 +820,7 @@ jobs:
             ### Post-Merge Actions
             After merging this PR:
             1. No feeder syncs either server (the tx-dev feeder was decommissioned 2026-09-29), so merging changes nothing live
-            2. tx.dev: add the matching entry to the \`hl7au-dev\` Atomio feed by hand, per [IG release runbook step 1.1](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/runbooks/ig-release.md#step-1-1). tx.hl7: hand the change to its HL7 AU owners, per [runbook step 7.2](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/runbooks/ig-release.md#step-7-2). Do only the line for the servers this PR targets
+            2. tx.dev: add the matching entry to the \`hl7au-dev\` Atomio feed by hand, per [IG release runbook step 1.1](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/runbooks/ig-release.md#step-1-1). tx.hl7: hand the change to its HL7 AU owners, per [runbook step 7.2](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/runbooks/ig-release.md#step-7-2). Do only the line for the servers this PR targets
             3. Requester will be notified about the change
 
             ### Rollback Plan

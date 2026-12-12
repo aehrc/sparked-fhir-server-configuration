@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/aehrc/sparked-fhir-server-configuration/events/schema/event-manifest.schema.json",
+  "$id": "https://github.com/aehrc/sparked-server-configuration/events/schema/event-manifest.schema.json",
   "title": "Sparked event manifest",
   "description": "One file per event under events/. scripts/render_event.py validates it against this schema and renders the participant guide and the operator checklist from it.",
   "type": "object",

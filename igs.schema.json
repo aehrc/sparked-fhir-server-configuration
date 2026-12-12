@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/aehrc/sparked-fhir-server-configuration/igs.schema.json",
+  "$id": "https://github.com/aehrc/sparked-server-configuration/igs.schema.json",
   "title": "Sparked IG catalogue",
   "description": "igs.yaml: one entry per package version Sparked wants on one or more targets (ADR 0005). Rules that span entries (uniqueness, overrides, declared dependencies) are checked by scripts/ig_catalogue.py.",
   "type": "object",
