@@ -26,6 +26,7 @@ import datetime as dt
 import difflib
 import io
 import json
+import re
 import sys
 import tarfile
 import urllib.error
@@ -64,14 +65,20 @@ class CatalogueError(Exception):
 # ---------------------------------------------------------------- loading
 
 
+MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
 class _Loader(yaml.SafeLoader):
     """SafeLoader that keeps dates as text, so the schema sees what was typed
     and igs.json carries the same string, and refuses a key given twice in
-    one mapping (PyYAML would keep the last one silently)."""
+    one mapping (PyYAML would keep the last one silently). A `<<:` merge key is
+    not a key: what it merges in may be overridden by the mapping's own keys."""
 
     def construct_mapping(self, node, deep=False):
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag == MERGE_TAG:
+                continue
             key = self.construct_object(key_node, deep=True)
             if key in seen:
                 raise CatalogueError(f"line {key_node.start_mark.line + 1}: key {key!r} given twice")
@@ -127,6 +134,52 @@ def unversioned_defaults(data: dict) -> dict[str, tuple[dict, list[dict]]]:
 
 def smile_entries(data: dict) -> list[dict]:
     return [e for e in data.get("entries", []) if "smile" in e["targets"] and "retired" not in e]
+
+
+def version_key(version: str) -> tuple:
+    """Sort key for a FHIR package version, MAJOR.MINOR.PATCH[-prerelease] (the
+    schema's pattern), in the order the versions were published. The one
+    comparison igs.yaml's listing order and the Smile seed's install order use.
+
+    Semantic Versioning precedence: a prerelease sorts before its release, and
+    prereleases compare identifier by identifier, numeric identifiers below text
+    ones. Two departures. Within an identifier, digit runs compare as numbers, so
+    ballot2 sorts before ballot10. And the labels HL7 AU publishes rank in the
+    order it publishes them, not alphabetically: draft, then ballot, then preview
+    (AU Core 2.0.0: draft 2025-06-16, ballot 2025-07-31, preview 2025-11-27),
+    then snapshot (the extensions packs' 5.1.0-snapshot1), then any other label
+    alphabetically."""
+    core, _, pre = version.partition("-")
+    major, minor, patch = (int(x) for x in core.split("."))
+    if not pre:
+        return (major, minor, patch, 1, ())
+    ids = tuple(
+        tuple((0, int(run)) if run.isdigit() else (1, _LABEL_RANK.get(run.lower(), len(_LABEL_RANK)), run)
+              for run in _RUNS.findall(ident))
+        for ident in pre.split(".")
+    )
+    return (major, minor, patch, 0, ids)
+
+
+_RUNS = re.compile(r"\d+|\D+")
+# Prerelease labels in publication order; any other label sorts after these.
+_LABEL_RANK = {label: i for i, label in enumerate(("draft", "ballot", "preview", "snapshot"))}
+
+
+def version_order_problems(entries: list[dict]) -> list[str]:
+    """Each package's versions listed oldest first (version_key: version order,
+    prereleases in AU publication order), the order the Smile seed installs
+    them, newest last (ADR 0006)."""
+    out = []
+    last: dict[str, str] = {}
+    for e in entries:
+        prev = last.get(e["package"])
+        if prev is not None and version_key(e["version"]) < version_key(prev):
+            out.append(f"{entry_ref(e)}: listed after {prev}, which is newer; list a package's versions "
+                       "oldest first (FHIR package version order, prereleases draft, ballot, preview)")
+        if prev is None or version_key(e["version"]) > version_key(prev):
+            last[e["package"]] = e["version"]
+    return out
 
 
 # ---------------------------------------------------------------- static checks
@@ -225,6 +278,7 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
         record = e.get("retired", {}).get("record")
         if record and not record_ok(record):
             out.append(f"{entry_ref(e)}: retired.record {record} is not a file in this repository")
+    out += version_order_problems(entries)
     return out + seed_problems(data, seeded)
 
 
@@ -248,10 +302,11 @@ def seeded_packages(module_config: Path = MODULE_CONFIG, packages_dir: Path = PA
 
 
 def seed_problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
-    """Until the seed generator renders module-config/ from the catalogue, both
-    are edited by hand: every package aucore seeds must be a smile entry with
-    the same install settings. A smile entry the seed lacks is allowed (the
-    generator will add it; extensions 5.3.0 is one, #171)."""
+    """Every package aucore seeds is a smile entry with the same install
+    settings. scripts/smile_seed.py renders the seed from the catalogue and its
+    --check compares the whole seed; this cross-check stays so that --check
+    here also catches a hand-edited seed. A smile entry the seed lacks is
+    reported by smile_seed.py --check, not here."""
     seeded = seed_packages_or_none() if seeded is None else seeded
     if seeded is None:
         return []

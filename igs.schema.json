@@ -17,7 +17,14 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["title"],
-        "properties": {"title": {"$ref": "#/$defs/text"}}
+        "properties": {
+          "title": {"$ref": "#/$defs/text"},
+          "smile_file_stem": {
+            "description": "Names the package's seed files, module-config/packages/package-<stem>-<version>.json. Required once the package has a smile entry (scripts/smile_seed.py). It cannot change once the package is seeded: scripts/smile_seed.py finds the seeded files no longer match and stops rather than rename them, since a rename rolls Smile.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        }
       }
     },
     "provided_by_smile": {
@@ -30,6 +37,19 @@
         "properties": {
           "package": {"$ref": "#/$defs/package_id"},
           "version": {"$ref": "#/$defs/version"}
+        }
+      }
+    },
+    "smile_unseeded_files": {
+      "description": "Package files under module-config/packages that Smile mounts but aucore does not seed and no entry renders (a disabled node's seed may name one). scripts/smile_seed.py keeps each mounted as it is; removing one changes a ConfigMap and restarts Smile. A retired entry's file that a disabled node still names is kept mounted without a line here.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "reason"],
+        "properties": {
+          "file": {"type": "string", "pattern": "^package-[A-Za-z0-9.-]+\\.json$"},
+          "reason": {"$ref": "#/$defs/text"}
         }
       }
     },

@@ -271,9 +271,9 @@ output) into the issue.
   A package whose canonical URLs overlap another package's (xver-r5.r4 and HL7 Terminology)
   is `STORE_ONLY`. Merging the PR opens one
   [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)
-  issue per added version, with the targets filled in from the entry. Until the Smile seed
-  generator lands, the Smile change itself still goes through step 2.1; open the tracking
-  issue by hand only for a version the catalogue does not hold. To see the dependency list
+  issue per added version, with the targets filled in from the entry. The same PR carries the
+  rendered Smile seed ([step 2.2](#step-2-2)); open the tracking issue by hand only for a
+  version the catalogue does not hold. To see the dependency list
   yourself:
 
   ```bash
@@ -415,63 +415,91 @@ The request, automation and admin workflow is described in
 what that guide leaves implicit.
 
 <a id="step-2-1"></a>
-#### 2.1 Raise the IG Release request
+#### 2.1 The IG Release request, when one comes in
 
-- **Who:** requester, or the release lead on their behalf.
+- **Who:** requester; the release lead turns it into the catalogue change.
 - **Where:** [Implementation Guide Release Request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=01-ig-release-request.yml)
-  (`01-ig-release-request.yml`). One request per package; link each from the tracking issue.
-- **Do:** request type *Update*, target node `aucore`, and **tick "Request package be
-  installed automatically (STORE_AND_INSTALL)"**. Leave "Request dependencies be fetched
-  automatically" unticked.
-- **Verify:** within a minute `issue-opened.yml` posts "Automated Validation & Preview" with
-  **Install Mode: STORE_AND_INSTALL** and a dry-run that shows the old version being
-  replaced.
-- **What goes wrong:**
-  - The install box is unticked by default and an unticked box writes **STORE_ONLY**, which
-    stores the package without installing its conformance resources and quietly stops
-    profile validation against the new version. It happened on both ballot requests (#84,
-    #86) and was corrected by hand.
-  - **`fetchDependencies: true` fetches nothing.** Smile treats a dependency as satisfied
-    when any version of that package id is present, so it never upgrades one (tested live,
-    #86 and #91). Missing dependency versions are handled in step 2.2.
+  (`01-ig-release-request.yml`).
+- **Do:** nothing is required here for a version the release lead adds in step 0.2. When
+  someone outside the team asks for a version through the form, link the request from the
+  catalogue PR and close it when the version is on `aucore`. **Do not add
+  `ready-for-automation`:** its job (`issue-labeled.yml`, `create-ig-pr`) still runs
+  `scripts/apply_ig_release.py`, which edits the seed by hand and replaces the older
+  version in place; the `Validate IG Catalogue` check fails the PR it opens. The slim
+  request form (ADR 0005, Phase 2) will repoint the form and that job at the catalogue.
+- **What goes wrong:** **`fetchDependencies: true` fetches nothing.** Smile treats a
+  dependency as satisfied when any version of that package id is present, so it never
+  upgrades one (tested live, #86 and #91). Missing dependency versions are catalogue
+  entries of their own (step 2.2).
 
 <a id="step-2-2"></a>
-#### 2.2 Review, add missing dependencies, produce the PR
+#### 2.2 Render the Smile seed from the catalogue
 
-- **Who:** repo admin.
-- **Where:** the request issue; `scripts/apply_ig_release.py`.
+- **Who:** release lead.
+- **Where:** [`igs.yaml`](../../igs.yaml) and `scripts/smile_seed.py`, in the catalogue PR
+  of step 0.2.
 - **Do:**
-  1. Compare the dependency list from step 0.2 with what `aucore` has. The dry-run comment
-     lists installed packages; the live registry needs credentials, so the dry-run is the
-     practical view.
-  2. For each dependency whose exact version is not installed, add it as its own pinned
-     package (as #91 and #92 did for `hl7.terminology.r4` 7.3.0 and `smart-app-launch`
-     2.2.0), ordered ahead of the IGs in `startup_installation_specs`. The exception is
-     `hl7.fhir.uv.extensions.r4`: aucore stays on 5.3.0 even when the IG declares 5.4.1 or
-     later, because 5.4.1 aborts Smile's startup (HAPI-2875). Run the check in
-     [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md) on the IG package instead,
-     and remove the pin if the generated PR adds it.
+  1. Give each version Smile should carry the `smile` target. The seed settings default
+     to install (`STORE_AND_INSTALL`), no dependency fetch, from the registry; set
+     `smile.install_mode`, `smile.fetch_dependencies` or `smile.package_url` only to
+     differ. A package new to Smile also needs `smile_file_stem` under `packages`, which
+     names its file `module-config/packages/package-<stem>-<version>.json`. List a
+     package's versions oldest first, in FHIR package version order, a release's
+     prereleases in the order HL7 AU publishes them (draft, ballot, preview; the
+     check fails otherwise): the seed installs them in that order. To take a version off
+     aucore, set `retired` on its entry and take it out of any override's `for`;
+     deleting the entry or dropping its `smile` target fails the generator instead of
+     removing it. If a disabled node's seed still names the retired version's file,
+     the file stays mounted until that node's config goes.
+  2. For each declared dependency the `Validate IG Catalogue` check reports, add a smile
+     entry at the declared version, or a reviewed `dependency_overrides` entry (a shared
+     package such as HL7 Terminology or SMART App Launch is served by the newer one
+     aucore carries, #171). The exception is `hl7.fhir.uv.extensions.r4`: it is never a
+     smile entry, because the extensions pack's SearchParameters abort Smile's startup
+     (HAPI-2875); run the check in [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md)
+     on the IG package and record it in the override's `for`.
   3. Batch coupled packages (for example AU Base and AU Core ballots) into **one PR**.
-  4. Add `ready-for-automation` to produce the PR, or run the same engine locally:
+  4. Edit `igs.yaml`, then run the generator and the checks, and commit everything they
+     write:
 
      ```bash
-     python scripts/apply_ig_release.py --package-id "$PKG" --version "$VER" \
-       --ig-name "AU Core" --nodes aucore \
-       --install-mode STORE_AND_INSTALL --fetch-dependencies false
+     pip install -r events/requirements.txt
+     python scripts/smile_seed.py             # the Smile seed (first: igs.json's
+                                              # render checks the seed)
+     python scripts/ig_catalogue.py           # igs.json
+     python scripts/ig_catalogue.py --check
+     python scripts/smile_seed.py --check
      ```
 
-     The script defaults to `STORE_ONLY` as well, so always pass `--install-mode`.
+     A run that adds a smile entry reads every smile entry's `package.json` from
+     packages.fhir.org to place the new one (any seeded entry may declare it), so it
+     needs the network, and an unreachable package stops it. The exception is an
+     entry packages.fhir.org does not list yet because it is `planned` or seeded from
+     a `file:` URL: it is skipped with a note, as `ig_catalogue.py --check-deps`
+     skips it.
 
-- **Verify:** the PR replaces the old version in place in
-  `module-config/simplified-multinode.yaml` (order unchanged), adds
-  `module-config/packages/package-<name>-<version>.json` (for example `package-aucore-3.0.0-ballot1.json`), and updates `values-common.yaml` and
-  `terraform/main.tf`. The package JSON says `"installMode": "STORE_AND_INSTALL"`.
-- **What goes wrong:** the `ready-for-automation` path (`issue-labeled.yml`, job
-  `create-ig-pr`) last completed on 2026-05-11. Every run from 2026-07-28 hit a
-  `startup_failure`, fixed in #90, and no IG release has exercised it since: the workflow
-  has not run at all after 2026-09-10 (checked 2026-11-26), so its move to a
-  GitHub-hosted runner (#124) is untried too **(unverified end to end)**. If it fails,
-  run `apply_ig_release.py` locally, which is how #91 was produced.
+- **Verify:** the PR adds `module-config/packages/package-<stem>-<version>.json` beside
+  the older versions and adds it to aucore's `startup_installation_specs` after its
+  dependencies and the older versions of its package; no other seed entry moves or goes.
+  The new file is registered in `module-config/values-common.yaml` and
+  `deploy/smilecdr/mapped-files.yaml`; `terraform/main.tf` does not change (it reads the
+  mapped files from `deploy/smilecdr/mapped-files.yaml`). The package JSON says
+  `"installMode": "STORE_AND_INSTALL"` unless the entry says otherwise. `Validate IG
+  Catalogue` passes, including **Check the Smile seed is rendered from igs.yaml**.
+- **What goes wrong:**
+  - The generator refuses a version it **cannot place**: one that must follow an entry
+    that has to come after it, for example a version older than one already seeded that
+    an early seed entry declares. Reordering the seed by hand rolls aucore.
+  - **Retiring is not removing.** A `retired` entry leaves the seed and its package file
+    goes, but the installed package stays on the running node (step 2.3 and #92 for
+    removal).
+  - `smile_unseeded_files` lists the two package files Smile mounts but aucore does not
+    seed; the generator keeps them, since dropping a mounted file restarts Smile.
+  - The seed the generator started from is kept in its order, including IPS 2.0.1 after
+    AU PS 1.0.0, which declares it. That is the one recorded exception
+    (`ORDER_EXCEPTIONS` in `scripts/smile_seed.py`): `smile_seed.py --check-deps`, in the
+    **Declared dependencies** job, fails on any other seeded entry installed before a
+    dependency it declares, including one added to the seed by hand.
 
 <a id="step-2-3"></a>
 #### 2.3 Merge and deploy to the running node
@@ -548,8 +576,8 @@ what that guide leaves implicit.
   automatically with prune and selfHeal, and Terraform no longer touches the Helm release
   ([design/smile-to-argo.md](../design/smile-to-argo.md)). The full procedure is
   [sparkey-deploy-runbook.md](../sparkey-deploy-runbook.md), section A. A new package
-  file is first an entry in `scripts/render_smile_mapped_files.py` and a run of it, in the
-  same PR (CI fails if the generated file is stale).
+  file and its mapped-file entries come from `scripts/smile_seed.py`, in the PR of
+  [step 2.2](#step-2-2) (CI fails a seed that is not what `igs.yaml` renders).
 - **When:** the merge in step 2.3 starts it, so the timing is the merge's: not inside an
   event freeze (constraint 9). The freeze's deny window holds the automated sync, and a
   manual sync then goes through for an emergency fix only.
@@ -1182,7 +1210,7 @@ tracking issue:
 
 | Gotcha | Bites in | How you notice | Source |
 |---|---|---|---|
-| Unticked install box writes STORE_ONLY | [2.1](#step-2-1) | preview comment shows `Install Mode: STORE_ONLY` | #84, #86, #91 |
+| Unticked install box writes STORE_ONLY (the request form's `ready-for-automation` job only; the catalogue defaults to install) | [2.1](#step-2-1) | preview comment shows `Install Mode: STORE_ONLY` | #84, #86, #91 |
 | `fetchDependencies: true` pulls nothing if any version is present | [2.1](#step-2-1), [2.2](#step-2-2) | dependency version absent from the dry-run list | #86, #91, #92 |
 | Superseded StructureDefinitions stay active | [2.3](#step-2-3) | version-less search returns two versions | #45; verified 2026-11-26 |
 | Superseded package version stays in the registry after the roll | [2.4](#step-2-4) | the post-roll dry run lists it under Extra | assumes an additive startup install **(unverified)** |
@@ -1266,9 +1294,11 @@ Each item removes checklist lines, which is better than documenting them.
 1. **Watch the package feed and open the tracking issue and Smile request.** A scheduled
    Action polling `package-feed.xml` could open both issues. Removes steps 0.1, 0.2
    (mostly) and 2.1.
-2. **Make STORE_AND_INSTALL the default and check exact dependency versions** in the IG
-   Release form and its dry-run, failing when a declared dependency version is not
-   installed. Removes two gotchas and the manual part of step 2.2.
+2. **Make STORE_AND_INSTALL the default and check exact dependency versions.** Done for
+   the catalogue path (ADR 0005): a smile entry installs by default, `Validate IG
+   Catalogue` fails on a declared dependency that is not served, and
+   `scripts/smile_seed.py` renders the seed. The request form and its
+   `ready-for-automation` job still use the old path until the slim form (Phase 2).
 3. **Platform CI assertion** in `au-fhir-inferno` `quality-control`: every suite id in
    `web/_test_kits/*.md` and in the warmer exists in the locked gems, the warmer count is
    at most `sessionCacheSize`, and the page `version:` equals the locked gem version.

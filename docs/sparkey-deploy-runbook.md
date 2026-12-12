@@ -85,7 +85,8 @@ rendered.
 
 1. **PR here.** A mapped file change: edit the source under `module-config/`,
    run `python3 scripts/render_smile_mapped_files.py`, commit both; CI fails a
-   stale copy.
+   stale copy. A package spec comes from `igs.yaml` instead: edit it and run
+   `python3 scripts/smile_seed.py`, which also renders the mapped files.
 2. **Snapshot Aurora before merging** if the change can touch data or schema
    (an IG install, a persistence module setting):
 

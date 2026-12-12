@@ -3,34 +3,42 @@
   "schema_version": 1,
   "packages": {
     "hl7.fhir.au.base": {
-      "title": "AU Base"
+      "title": "AU Base",
+      "smile_file_stem": "au-base"
     },
     "hl7.fhir.au.core": {
-      "title": "AU Core"
+      "title": "AU Core",
+      "smile_file_stem": "aucore"
     },
     "hl7.fhir.au.ps": {
-      "title": "AU Patient Summary"
+      "title": "AU Patient Summary",
+      "smile_file_stem": "au-patient-summary"
     },
     "hl7.fhir.au.ereq": {
       "title": "AU eRequesting"
     },
     "hl7.fhir.uv.ips": {
-      "title": "International Patient Summary"
+      "title": "International Patient Summary",
+      "smile_file_stem": "international-patient-summary"
     },
     "hl7.fhir.uv.smart-app-launch": {
-      "title": "SMART App Launch"
+      "title": "SMART App Launch",
+      "smile_file_stem": "smart-app-launch"
     },
     "hl7.terminology.r4": {
-      "title": "HL7 Terminology"
+      "title": "HL7 Terminology",
+      "smile_file_stem": "hl7-terminology"
     },
     "hl7.fhir.uv.extensions.r4": {
       "title": "FHIR Extensions Pack"
     },
     "hl7.fhir.uv.ipa": {
-      "title": "International Patient Access"
+      "title": "International Patient Access",
+      "smile_file_stem": "ipa"
     },
     "hl7.fhir.uv.xver-r5.r4": {
-      "title": "FHIR R5 cross-version extensions for R4"
+      "title": "FHIR R5 cross-version extensions for R4",
+      "smile_file_stem": "xver-r5-r4"
     }
   },
   "provided_by_smile": [
@@ -41,6 +49,16 @@
     {
       "package": "hl7.fhir.uv.extensions.r4",
       "version": "5.4.1"
+    }
+  ],
+  "smile_unseeded_files": [
+    {
+      "file": "package-au-erequesting-1.0.0.json",
+      "reason": "AU eRequesting 1.0.0, seeded by the ereq node until it was disabled on 2026-08-02 (#87)."
+    },
+    {
+      "file": "package-international-patient-summary-2.0.0.json",
+      "reason": "IPS 2.0.0 from build.fhir.org, seeded by the ereq node until it was disabled on 2026-08-02 (#87); aucore moved to IPS 2.0.1 in"
     }
   ],
   "entries": [
@@ -81,14 +99,14 @@
     },
     {
       "package": "hl7.fhir.au.base",
-      "version": "6.0.0-ballot",
+      "version": "6.0.0-draft",
       "targets": [
         "tx-dev"
       ]
     },
     {
       "package": "hl7.fhir.au.base",
-      "version": "6.0.0-draft",
+      "version": "6.0.0-ballot",
       "targets": [
         "tx-dev"
       ]
@@ -179,14 +197,14 @@
     },
     {
       "package": "hl7.fhir.au.core",
-      "version": "2.0.0-ballot",
+      "version": "2.0.0-draft",
       "targets": [
         "tx-dev"
       ]
     },
     {
       "package": "hl7.fhir.au.core",
-      "version": "2.0.0-draft",
+      "version": "2.0.0-ballot",
       "targets": [
         "tx-dev"
       ]
