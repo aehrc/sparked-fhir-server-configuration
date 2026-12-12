@@ -72,7 +72,8 @@ body:
       description: |
         One URI per line. **Required for SMART App Launch** clients.
         Not needed for Backend Service clients.
-        Include both production and development URIs (e.g. localhost for testing).
+        Include both production and development URIs. Each must be `https://`;
+        `http://` is accepted on `localhost`, `127.0.0.1` and `[::1]` only, for local testing.
       placeholder: |
         https://my-app.example.com/callback
         http://localhost:3000/callback
@@ -93,6 +94,9 @@ body:
         `system/*.read` or `system/*.*`
 
         Enter the scopes on their own, without backticks or surrounding prose.
+        Accepted: SMART v1 or v2 resource scopes (`patient/`, `user/`, `system/`)
+        and `launch`, `launch/patient`, `launch/encounter`, `openid`, `fhirUser`,
+        `profile`, `offline_access`, `online_access`.
         Write scopes require your own tenant; see the Tenant field below.
       placeholder: "launch/patient patient/*.read openid fhirUser offline_access"
     validations:
@@ -127,6 +131,10 @@ body:
         be refused, because writes there would alter the shared data everyone else reads.
         Your own tenant gives you full read/write in an isolated partition, and your FHIR
         base URL becomes `https://smile.sparked-fhir.com/aucore/fhir/<TENANT>`.
+
+        A client in a tenant other than `DEFAULT` is registered automatically only for the
+        GitHub accounts listed for that tenant in `.github/smart-client-tenants.json`;
+        any other request is passed to a maintainer.
 
         If the tenant does not exist yet, an admin creates it by hand before your client
         is registered, so allow time for that. Note that a new tenant starts **empty**: it

@@ -95,14 +95,21 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            const body = issue.body || '';
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
+            core.setOutput('issue_number', issueNumber);
+            // Fields the requester can correct. The failure step posts these
+            // lines on the issue, so the requester sees what to change.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
             };
+
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
+            const extractField = form.field;
 
             const igName = extractField('Implementation Guide Name');
             const igVersion = extractField('IG Version');
@@ -170,7 +177,7 @@ jobs:
 
             const formatErrors = checks.checkIgRequest({ igName, igVersion, packageId, packageUrl });
             if (formatErrors.length) {
-              core.setFailed(`Issue fields are not in the expected format:\n- ${formatErrors.join('\n- ')}`);
+              refuse(formatErrors);
               return;
             }
 
@@ -437,13 +444,29 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
+
+            // Fields the requester can correct, written by the issue step.
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            const fieldErrors = fs.existsSync(fieldErrorsFile)
+              ? fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean)
+              : [];
+            const fieldErrorsComment = () => [
+              '**Automated PR Generation Not Run**',
+              '',
+              'Some fields of this issue are not in the expected format:',
+              '',
+              require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`).fieldErrorsBlock(fieldErrors),
+              '',
+              'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
+            ].join('\n');
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: `**Automated PR Generation Failed**
+              body: fieldErrors.length ? fieldErrorsComment() : `**Automated PR Generation Failed**
 
             The automation encountered an error while trying to generate the PR.
 
@@ -523,14 +546,21 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            const body = issue.body || '';
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
+            core.setOutput('issue_number', issueNumber);
+            // Fields the requester can correct. The failure step posts these
+            // lines on the issue, so the requester sees what to change.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
             };
+
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
+            const extractField = form.field;
 
             const actionType = extractField('Action Type');
             const packageId = extractField('Package ID');
@@ -616,7 +646,7 @@ jobs:
               actionType, packageId, packageListUrl, displayName, versionMode, pinnedVersions, feedName
             });
             if (formatErrors.length) {
-              core.setFailed(`Issue fields are not in the expected format:\n- ${formatErrors.join('\n- ')}`);
+              refuse(formatErrors);
               return;
             }
 
@@ -885,13 +915,29 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const fs = require('fs');
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
+
+            // Fields the requester can correct, written by the issue step.
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            const fieldErrors = fs.existsSync(fieldErrorsFile)
+              ? fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean)
+              : [];
+            const fieldErrorsComment = () => [
+              '**Automated PR Generation Not Run**',
+              '',
+              'Some fields of this issue are not in the expected format:',
+              '',
+              require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`).fieldErrorsBlock(fieldErrors),
+              '',
+              'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
+            ].join('\n');
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issueNumber,
-              body: `**Automated PR Generation Failed**
+              body: fieldErrors.length ? fieldErrorsComment() : `**Automated PR Generation Failed**
 
             The automation encountered an error while trying to generate the PR.
 
@@ -926,7 +972,8 @@ jobs:
     name: Prepare Test Data Load
     runs-on: ubuntu-latest
     permissions:
-      issues: read
+      contents: read # scripts/issue_field_checks.js
+      issues: write # the refusal comment
     if: |
       (github.event_name == 'issues' &&
        github.event.label.name == 'approved' &&
@@ -938,14 +985,20 @@ jobs:
       data_source: ${{ steps.issue-details.outputs.data_source }}
       upload_mode: ${{ steps.issue-details.outputs.upload_mode }}
       target_node: ${{ steps.issue-details.outputs.target_node }}
-      custom_fhir_url: ${{ steps.issue-details.outputs.custom_fhir_url }}
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - name: Extract issue details
         id: issue-details
         uses: actions/github-script@v7
         with:
           script: |
+            const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
             let issueNumber, issueBody, issueTitle;
 
             if (context.eventName === 'workflow_dispatch') {
@@ -956,7 +1009,7 @@ jobs:
                   repo: context.repo.repo,
                   issue_number: issueNumber
                 });
-                issueBody = issue.body;
+                issueBody = issue.body || '';
                 issueTitle = issue.title;
               } else {
                 issueBody = '';
@@ -967,18 +1020,30 @@ jobs:
               issueBody = context.payload.issue.body || '';
               issueTitle = context.payload.issue.title;
             }
+            core.setOutput('issue_number', issueNumber || '');
+            // Reasons the requester can act on. The failure step posts these
+            // lines on the issue.
+            const refuse = (lines) => {
+              require('fs').writeFileSync(`${process.env.RUNNER_TEMP}/issue-field-errors`, lines.join('\n'));
+              core.setFailed(lines.join('\n'));
+            };
 
-            // Helper: read the value under a "### <label>" section of an issue-form body.
-            // Returns '' if the section is missing or GitHub rendered "_No response_".
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issueBody);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
+            if (context.eventName === 'issues' && !issueBody.includes('Load test data')) {
+              core.setFailed('The issue does not request a test data load.');
+              return;
+            }
+
+            // The value under a "### <label>" heading of the issue form body, or
+            // '' if the heading is missing or GitHub rendered "_No response_".
             function section(label) {
-              const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              const m = issueBody.match(new RegExp('###\\s*' + escaped + '\\s*\\n([\\s\\S]*?)(?=\\n###\\s|$)', 'i'));
-              if (!m) return '';
-              let v = m[1].trim();
-              if (/^_no response_$/i.test(v)) return '';
               // strip a surrounding code fence if GitHub rendered one
-              v = v.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
-              return v;
+              return form.field(label).replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
             }
 
             // Data source: explicit "Test Data Source URL" field, then the legacy fenced
@@ -1003,8 +1068,9 @@ jobs:
               uploadMode = issueBody.includes('transaction') ? 'transaction' : 'individual';
             }
 
-            // Target node: explicit "Target Node" field, then a custom FHIR URL, then a
-            // free-text node mention, then default (aucore).
+            // Target node: explicit "Target Node" field, then a free-text node
+            // mention, then default (aucore). An issue never selects the custom
+            // target; see the FHIR server URL check below.
             let targetNode = '';
             const targetNodeField = section('Target Node').toLowerCase();
             // aucore only since the ereq/hl7au decommission (2026-08-02).
@@ -1014,19 +1080,50 @@ jobs:
               const nodeMatch = issueBody.match(/(?:target[_ ]?node|node)[:\s]*[`"]?(aucore)[`"]?/i);
               if (nodeMatch) targetNode = nodeMatch[1].toLowerCase();
             }
-            // A custom FHIR URL overrides node selection.
-            const customUrlMatch = issueBody.match(/(?:fhir[_ ]?(?:server[_ ]?)?url|target[_ ]?url)[:\s]*[`"]?(https?:\/\/[^\s`"]+)/i);
-            if (customUrlMatch) {
-              targetNode = 'custom';
-              core.setOutput('custom_fhir_url', customUrlMatch[1]);
+            // A FHIR server URL named in the issue may only be the shared
+            // DEFAULT tenant on aucore, which is the aucore target, so it never
+            // becomes a custom target. A load into another partition is run by
+            // a maintainer from the Load Test Data workflow (load-test-data.yml).
+            const fhirUrlMatch = issueBody.match(/(?:fhir[_ ]?(?:server[_ ]?)?url|target[_ ]?url)[:\s]*[`"]?(https?:\/\/[^\s`"]+)/i);
+            if (fhirUrlMatch) {
+              const urlError = checks.checkIssueTestDataUrl(fhirUrlMatch[1]);
+              if (urlError) {
+                refuse([`${urlError} Received: ${JSON.stringify(checks.clip(fhirUrlMatch[1]))}`]);
+                return;
+              }
+              targetNode = 'aucore';
             }
             if (!targetNode) targetNode = 'aucore';
 
-            core.setOutput('issue_number', issueNumber || '');
             core.setOutput('data_source', dataSource);
             core.setOutput('upload_mode', uploadMode);
             core.setOutput('target_node', targetNode);
             core.setOutput('issue_title', issueTitle);
+
+      - name: Post refusal comment
+        if: failure() && steps.issue-details.outputs.issue_number != ''
+        uses: actions/github-script@v7
+        env:
+          ISSUE_NUMBER: ${{ steps.issue-details.outputs.issue_number }}
+        with:
+          script: |
+            const fs = require('fs');
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/issue-field-errors`;
+            if (!fs.existsSync(fieldErrorsFile)) return;
+            const { fieldErrorsBlock } = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+            const lines = fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean);
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: parseInt(process.env.ISSUE_NUMBER, 10),
+              body: [
+                '**Test Data Load Not Run**',
+                '',
+                fieldErrorsBlock(lines),
+                '',
+                'Please edit the issue to correct this. A maintainer then applies the `approved` label again.',
+              ].join('\n'),
+            });
 
   # ============================================================================
   # JOB: Execute Test Data Load (via reusable workflow)
@@ -1042,7 +1139,6 @@ jobs:
     uses: ./.github/workflows/load-test-data.yml
     with:
       target_node: ${{ needs.load-test-data.outputs.target_node }}
-      custom_fhir_url: ${{ needs.load-test-data.outputs.custom_fhir_url }}
       data_source: ${{ needs.load-test-data.outputs.data_source }}
       upload_mode: ${{ needs.load-test-data.outputs.upload_mode }}
       issue_number: ${{ needs.load-test-data.outputs.issue_number && fromJSON(needs.load-test-data.outputs.issue_number) || 0 }}
@@ -1097,8 +1193,19 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
           script: |
+            const fs = require('fs');
             const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
             const issueNumber = context.payload.issue?.number || parseInt(process.env.ISSUE_NUMBER, 10) || null;
+            // Set first, so the failure comment step can reach the issue
+            // whichever check below stops the run.
+            core.setOutput('issue_number', issueNumber);
+
+            // Fields the requester can correct. The failure comment step posts
+            // these lines on the issue, so the requester sees what to change.
+            const refuse = (lines) => {
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/smart-client-field-errors`, lines.join('\n'));
+              core.setFailed(`Issue fields are not in the expected format:\n- ${lines.join('\n- ')}`);
+            };
             // On an issue event, use the issue as it was when the label was
             // applied, so the automation acts on the fields the maintainer
             // reviewed. A later edit needs the label applied again.
@@ -1110,15 +1217,15 @@ jobs:
                   issue_number: issueNumber
                 })).data;
 
-            const body = issue.body || '';
+            // A body with markup or a repeated field heading is not read.
+            const form = checks.readIssueForm(issue.body);
+            if (form.errors.length) {
+              refuse(form.errors);
+              return;
+            }
 
             const extractField = (label) => {
-              // Labels can contain regex metacharacters, e.g. "Tenant (optional)".
-              const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              const regex = new RegExp(`### ${escaped}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              let value = match ? match[1].trim() : '';
-              if (value === '_No response_') return '';
+              let value = form.field(label);
               // Requesters routinely wrap single-line answers in backticks, and the
               // raw value is passed straight to the CLI. A scope of "`system/*.*`"
               // matches no prefix in scopes_to_authorities and silently yields a
@@ -1157,24 +1264,22 @@ jobs:
 
             // Tenant (partition) the client is scoped to. Blank means the shared
             // DEFAULT tenant. Requesters often write prose here rather than a bare
-            // partition name, so anything that is not a clean token is handed to a
-            // human instead of being guessed at.
+            // partition name, so anything that is not a clean token is sent back
+            // to the requester instead of being guessed at.
             const tenantRaw = extractField('Tenant (optional)');
             let tenant = 'DEFAULT';
             if (tenantRaw) {
               const candidate = tenantRaw.trim().replace(/^`|`$/g, '').toUpperCase();
               if (!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(candidate)) {
-                core.setFailed(
-                  'The Tenant field is not a bare partition name. Create the partition and ' +
-                  'register the client manually, or ask the requester to put just the tenant ' +
-                  `name in that field. Received: ${JSON.stringify(tenantRaw.slice(0, 200))}`
-                );
+                refuse([
+                  'Tenant must be just the tenant (partition) name, such as VENDOR-X, or blank for DEFAULT. ' +
+                  `Received: ${JSON.stringify(checks.clip(tenantRaw))}`,
+                ]);
                 return;
               }
               tenant = candidate;
             }
 
-            core.setOutput('issue_number', issueNumber);
             core.setOutput('client_id', clientId);
             core.setOutput('client_name', clientName);
             core.setOutput('client_type', clientType);
@@ -1184,13 +1289,15 @@ jobs:
             core.setOutput('target_nodes', targetNodes);
             core.setOutput('tenant', tenant);
 
-            if (!clientId || !clientName || !clientType) {
-              core.setFailed('Missing required fields: Client ID, Client Name, or Client Type');
+            const missing = [['Client ID', clientId], ['Client Name', clientName], ['Client Type', clientType]]
+              .filter(([, value]) => !value).map(([label]) => label);
+            if (missing.length) {
+              refuse([`Required fields are empty: ${missing.join(', ')}`]);
               return;
             }
 
             if (clientType === 'SMART App Launch' && !redirectUris) {
-              core.setFailed('Redirect URIs are required for SMART App Launch clients');
+              refuse(['Redirect URIs are required for SMART App Launch clients']);
               return;
             }
 
@@ -1198,53 +1305,52 @@ jobs:
               clientId, clientName, clientType, redirectUris, scopes, contactEmail
             });
             if (formatErrors.length) {
-              core.setFailed(`Issue fields are not in the expected format:\n- ${formatErrors.join('\n- ')}`);
+              refuse(formatErrors);
               return;
             }
 
-      - name: Validate fields
-        if: steps.issue.outputs.client_id == '' || steps.issue.outputs.client_name == '' || steps.issue.outputs.client_type == ''
-        uses: actions/github-script@v7
-        env:
-          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-          CLIENT_ID: ${{ steps.issue.outputs.client_id }}
-          CLIENT_NAME: ${{ steps.issue.outputs.client_name }}
-          CLIENT_TYPE: ${{ steps.issue.outputs.client_type }}
-        with:
-          script: |
-            const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issueNumber,
-              body: [
-                '**Registration Failed**',
-                '',
-                'Missing required information:',
-                `- Client ID: ${process.env.CLIENT_ID}`,
-                `- Client Name: ${process.env.CLIENT_NAME}`,
-                `- Client Type: ${process.env.CLIENT_TYPE}`,
-                '',
-                'Please ensure these fields are filled in the issue and try again.',
-              ].join('\n'),
-            });
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issueNumber,
-              labels: ['needs-manual-intervention'],
-            });
-            try {
-              await github.rest.issues.removeLabel({
+            // A client in a tenant other than DEFAULT is registered only for a
+            // requester listed for that tenant in .github/smart-client-tenants.json
+            // (read from the checkout, so from the default branch on an issue
+            // event). Anything else goes to the maintainers, with a comment that
+            // says so; the marker file stops the generic failure comment below
+            // from posting a second one.
+            const registry = JSON.parse(fs.readFileSync(
+              `${process.env.GITHUB_WORKSPACE}/.github/smart-client-tenants.json`, 'utf8'));
+            const tenantRefusal = checks.checkTenantRequester(tenant, issue.user, registry);
+            if (tenantRefusal) {
+              await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: issueNumber,
-                name: 'ready-for-automation',
+                body: [
+                  '**Registration not automated**',
+                  '',
+                  tenantRefusal,
+                  '',
+                  'Clients in a tenant other than `DEFAULT` are registered automatically only for the GitHub accounts listed for that tenant. A maintainer will pick this request up; if you need a new tenant, or access to an existing one, say so in a comment here.',
+                ].join('\n'),
               });
-            } catch (error) {
-              if (error.status !== 404) throw error;
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                labels: ['needs-manual-intervention'],
+              });
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber,
+                  name: 'ready-for-automation',
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/smart-client-refused`, tenantRefusal);
+              core.setFailed(`${tenantRefusal} See .github/smart-client-tenants.json.`);
+              return;
             }
-            core.setFailed('Missing required fields in issue');
 
       # Partition creation is deliberately not automated (no partition is expressed
       # in this repository for any tenant). Registering a client against a tenant
@@ -1356,12 +1462,27 @@ jobs:
               ? 'SMART App Launch (Public)'
               : 'Backend Service (Confidential)';
 
-            let body = `## SMART Client Registered\n\n`;
+            // Echo what was registered (scopes, redirect URIs, tenant and type)
+            // so the record on the issue matches the client, whatever the issue
+            // text says now. Scopes and URIs passed issue_field_checks.js, so
+            // they hold no backticks or pipes outside a v2 scope query; pipes
+            // are escaped for the table.
+            const cell = (s) => `\`${String(s).replace(/\|/g, '\\|')}\``;
+            const scopes = (result.scopes || []).map(cell).join(' ') || '(none)';
+            const redirectUris = (result.redirect_uris || []).map(cell).join('<br>');
+
+            let body = result.already_exists
+              ? `## SMART Client Already Exists\n\nA client with this ID was already registered, so nothing was changed. The values below are what this request asked for, not necessarily what the existing client holds; a maintainer can confirm.\n\n`
+              : `## SMART Client Registered\n\n`;
             body += `| Field | Value |\n|-------|-------|\n`;
             body += `| Client ID | \`${result.client_id}\` |\n`;
-            body += `| Client Name | ${result.client_name} |\n`;
+            body += `| Client Name | ${String(result.client_name).replace(/\|/g, '\\|')} |\n`;
             body += `| Client Type | ${clientType} |\n`;
-            body += `| Tenant | \`${tenant}\` |\n`;
+            body += `| Tenant | \`${result.tenant || tenant}\` |\n`;
+            body += `| Scopes | ${scopes} |\n`;
+            if (result.client_type === 'smart-app-launch') {
+              body += `| Redirect URIs | ${redirectUris || '(none)'} |\n`;
+            }
             body += `| Registered On | ${nodes.join(', ')} |\n\n`;
 
             body += `### Endpoints\n\n`;
@@ -1424,10 +1545,31 @@ jobs:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
         with:
           script: |
+            const fs = require('fs');
             const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
             if (!issueNumber) return;
+            // The tenant check has already commented and relabelled the issue.
+            if (fs.existsSync(`${process.env.RUNNER_TEMP}/smart-client-refused`)) return;
 
-            const body = `**SMART Client Registration Failed**\n\nThe automated registration encountered an error. Please check the [workflow logs](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) for details.\n\nA repo admin may need to register this client manually via the SmileCDR admin console.`;
+            const logs = `[workflow logs](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`;
+            const fieldErrorsFile = `${process.env.RUNNER_TEMP}/smart-client-field-errors`;
+            let body;
+            if (fs.existsSync(fieldErrorsFile)) {
+              // Fields the requester can correct, named with the values refused.
+              const { fieldErrorsBlock } = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
+              const lines = fs.readFileSync(fieldErrorsFile, 'utf8').split('\n').filter(Boolean);
+              body = [
+                '**SMART Client Registration Not Automated**',
+                '',
+                'Some fields of this issue are not in the expected format:',
+                '',
+                fieldErrorsBlock(lines),
+                '',
+                'Please edit the issue to correct them. A maintainer then applies the `ready-for-automation` label again.',
+              ].join('\n');
+            } else {
+              body = `**SMART Client Registration Failed**\n\nThe automated registration encountered an error. Please check the ${logs} for details.\n\nA repo admin may need to register this client manually via the SmileCDR admin console.`;
+            }
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,

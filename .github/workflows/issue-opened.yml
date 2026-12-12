@@ -217,14 +217,10 @@ jobs:
               issue_number: issueNumber
             });
 
-            const body = issue.body || '';
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
-            };
+            // A body with markup or a repeated field heading fails validation
+            // (form.errors joins the format errors below).
+            const form = checks.readIssueForm(issue.body);
+            const extractField = form.field;
 
             const igName = extractField('Implementation Guide Name');
             const igVersion = extractField('IG Version');
@@ -281,7 +277,7 @@ jobs:
             core.setOutput('selected_nodes', selectedNodes.join(','));
             core.setOutput('selected_nodes_count', selectedNodes.length);
 
-            const formatErrors = checks.checkIgRequest({ igName, igVersion, packageId, packageUrl });
+            const formatErrors = [...form.errors, ...checks.checkIgRequest({ igName, igVersion, packageId, packageUrl })];
             core.setOutput('format_errors', formatErrors.map(e => `- ${e}`).join('\n'));
 
       - name: Validate required fields
@@ -548,14 +544,10 @@ jobs:
               issue_number: issueNumber
             });
 
-            const body = issue.body || '';
-
-            const extractField = (label) => {
-              const regex = new RegExp(`### ${label}\\s*([\\s\\S]*?)(?=###|$)`, 'i');
-              const match = body.match(regex);
-              const value = match ? match[1].trim() : '';
-              return value === '_No response_' ? '' : value;
-            };
+            // A body with markup or a repeated field heading fails validation
+            // (form.errors joins the format errors below).
+            const form = checks.readIssueForm(issue.body);
+            const extractField = form.field;
 
             const actionType = extractField('Action Type');
             const packageId = extractField('Package ID');
@@ -620,9 +612,9 @@ jobs:
             core.setOutput('safe_name', safeName);
             core.setOutput('business_justification', businessJustification);
 
-            const formatErrors = checks.checkTxRequest({
+            const formatErrors = [...form.errors, ...checks.checkTxRequest({
               actionType, packageId, packageListUrl, displayName, versionMode, pinnedVersions, feedName
-            });
+            })];
             core.setOutput('format_errors', formatErrors.map(e => `- ${e}`).join('\n'));
 
       - name: Validate required fields

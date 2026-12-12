@@ -1,0 +1,21 @@
+{
+  "_comment": [
+    "Who may request a SMART client in each tenant (partition) on aucore through the SMART App Client Registration issue form.",
+    "The register-smart-client job in .github/workflows/issue-labeled.yml registers a client in a tenant other than DEFAULT only when the issue author's numeric GitHub user id is listed under that tenant here. An unlisted tenant, or an author not listed for it, is refused and handed to the maintainers.",
+    "DEFAULT is not listed: any requester may ask for a DEFAULT client, and register_smart_client.py refuses write scopes there.",
+    "Keys are partition names in upper case. Each requester is { \"login\", \"id\" }: the id is the numeric GitHub user id (gh api users/<login> --jq .id) and is what the check compares, because it stays with the account when the login changes; the login is for readers. Add a tenant here when its partition is created, in the same change that records who asked for it.",
+    "Checked by scripts/test_issue_field_checks.js."
+  ],
+  "tenants": {
+    "FHIRFROG": {
+      "requesters": [
+        {
+          "login": "jgsuess",
+          "id": 782737
+        }
+      ],
+      "source": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/95",
+      "docs": "docs/fhirfrog-tenant.md"
+    }
+  }
+}

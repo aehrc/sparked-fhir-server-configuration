@@ -10,8 +10,13 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/issue_field_checks.js'
+      - 'scripts/test_issue_field_checks.js'
+      - '.github/smart-client-tenants.json'
       - 'scripts/manage_smart_users.py'
       - 'scripts/test_manage_smart_users.py'
+      - 'scripts/register_smart_client.py'
+      - 'scripts/test_register_smart_client.py'
       - '.github/workflows/validate-config.yml'
   push:
     branches:
@@ -24,8 +29,13 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/issue_field_checks.js'
+      - 'scripts/test_issue_field_checks.js'
+      - '.github/smart-client-tenants.json'
       - 'scripts/manage_smart_users.py'
       - 'scripts/test_manage_smart_users.py'
+      - 'scripts/register_smart_client.py'
+      - 'scripts/test_register_smart_client.py'
       - '.github/workflows/validate-config.yml'
 
 # These jobs use no secrets and run on GitHub-hosted runners (free for public
@@ -53,6 +63,11 @@ jobs:
         # The payload manage_smart_users.py sends to Smile CDR, including the
         # launch contexts that become the token's patient claim and fhirUser.
         run: python3 scripts/test_manage_smart_users.py
+
+      - name: SMART client registration tests
+        # The permissions register_smart_client.py grants a backend client for
+        # its SMART v1 and v2 scopes, and the refusal of write on DEFAULT.
+        run: python3 scripts/test_register_smart_client.py
 
       - name: Smile CDR mapped files are rendered and current
         # deploy/smilecdr/mapped-files.yaml is what the Argo CD Application
@@ -134,6 +149,11 @@ jobs:
 
       - name: Run post-authorize script tests
         run: node scripts/test_smart_post_authorize.js
+
+      - name: Run issue field check tests
+        # The scope, redirect URI and tenant checks applied to SMART client
+        # registration issues, and the tenant requester list they read.
+        run: node scripts/test_issue_field_checks.js
 
   validate-terraform:
     name: Validate Terraform
