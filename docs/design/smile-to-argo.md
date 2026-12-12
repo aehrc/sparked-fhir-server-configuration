@@ -9,8 +9,8 @@ Operator, followed the same day (the owner's ruling, 26 Nov 2026) as a
 separate manual sync with one planned pod roll (started 23:22 AEDT). After
 both, the `smilecdr` Application was switched to automated sync with prune and
 selfHeal (aehrc/sparked-argo#441), so the freeze that starts Fri 4 Dec 17:00
-AEDT covers Smile mechanically for the first time. A merge to `module-config/`
-or `deploy/` on `main` is now the deploy
+AEDT covers Smile mechanically for the first time. A merge to `smile/module-config/`
+or `smile/deploy/` on `main` is now the deploy
 ([sparkey-deploy-runbook.md](../sparkey-deploy-runbook.md) section A); a
 manual sync is only for a freeze or to retry a failed one. The adoption and
 ESO sections below keep the plan as it was written for the window.
@@ -19,7 +19,7 @@ The pieces:
 
 | Change | Repository | Merge |
 |---|---|---|
-| Values Argo CD can read: the bucket name committed, `deploy/smilecdr/mapped-files.yaml` generated, the checks in `scripts/smile_argo_check.py`, CI | this one | before the window; changes nothing live (Terraform renders the same values) |
+| Values Argo CD can read: the bucket name committed, `smile/deploy/mapped-files.yaml` generated, the checks in `scripts/smile_argo_check.py`, CI | this one | before the window; changes nothing live (Terraform renders the same values) |
 | The `smilecdr` Application, its account values, the freeze window, the pairing check | aehrc/sparked-argo | in the window; the Application appears OutOfSync and does nothing until synced by hand |
 | Terraform stops deploying the workload (`helm_deploy = false`), the CI workflow retired, the runbooks rewritten | this one | in the window, **only after** `terraform state rm` (step 5) |
 | Automated sync (prune, selfHeal) on the `smilecdr` Application | aehrc/sparked-argo (#441) | after the adoption and the ESO step, 26 Nov 2026 |
@@ -27,7 +27,7 @@ The pieces:
 ## Why
 
 Every other workload on the `sparkey` cluster is deployed by Argo CD from
-`aehrc/sparked-argo`. Smile CDR is the exception: a change to `module-config/`
+`aehrc/sparked-argo`. Smile CDR is the exception: a change to `smile/module-config/`
 merges to `main`, deploys nothing, and reaches the server only when someone with
 AWS administrator access runs `terraform apply` from a workstation. That has
 three costs:
@@ -49,7 +49,7 @@ zero-diff adoption carries no restart.
 
 ## What existed before the adoption (checked live, read-only, 26 Nov 2026)
 
-- Terraform stack `terraform/` calls the Smile `sdh-deps` module (v9.0.2). It
+- Terraform stack `smile/terraform/` calls the Smile `sdh-deps` module (v9.0.2). It
   creates the Aurora cluster, the database users (through a Lambda), the IRSA
   role and policies, a KMS key, the database credential secrets, the S3 objects
   for the AU PS generator jars, **and** a `helm_release` named `smilecdr`.
@@ -131,7 +131,7 @@ render. After the first sync the annotation it writes does not contain
 | AU PS generator jars in S3 (`aws_s3_object`) | Terraform |
 | Smile Deployment, Services, ConfigMaps, PDB, ServiceAccount, SecretStore and ExternalSecrets (and the SecretProviderClass until the ESO step on 26 Nov 2026) | Argo CD Application `smilecdr` (sparked-argo `apps/smilecdr.yaml`, project `sparked`) |
 | HTTPRoutes, network policies | Argo CD (unchanged) |
-| Chart values (`module-config/*.yaml`, `deploy/smilecdr/mapped-files.yaml`) | This repository, public |
+| Chart values (`smile/module-config/*.yaml`, `smile/deploy/mapped-files.yaml`) | This repository, public |
 | Account-specific values (IRSA role ARN, secret names, database wiring) | sparked-argo (private), `apps/smilecdr/values-account.yaml`; secret ARNs in `apps/smilecdr/secrets/` |
 | Secrets | AWS Secrets Manager, copied into Kubernetes Secrets by ESO (through the CSI driver until the ESO step on 26 Nov 2026) |
 
@@ -152,9 +152,9 @@ already use:
   `helm.skipTests: true` (the chart's test Pod is not rendered). The repository
   URL is added to `sourceRepos` in `projects/proj-sparked.yaml`.
 - **Values from this repository** (`ref: values`, `targetRevision: main`), in
-  Terraform's merge order: `module-config/values-common.yaml`,
-  `module-config/simplified-multinode.yaml`, `module-config/values-sparkey.yaml`,
-  then the generated `deploy/smilecdr/mapped-files.yaml`.
+  Terraform's merge order: `smile/module-config/values-common.yaml`,
+  `smile/module-config/simplified-multinode.yaml`, `smile/module-config/values-sparkey.yaml`,
+  then the generated `smile/deploy/mapped-files.yaml`.
 - **Account values from sparked-argo** (`ref: deploy`):
   `apps/smilecdr/values-account.yaml`, last. It holds what the module injected:
   `database.external` (the seven credential secrets), `image.imagePullSecrets`,
@@ -189,7 +189,7 @@ already use:
   (aehrc/sparked-argo#441). The design first kept it manual through the
   December event; the adoption and the ESO step were both synced by hand, and
   `automated` was turned on after them as its own reviewed change. A merge to
-  `module-config/` or `deploy/` is now the deploy: within about two minutes
+  `smile/module-config/` or `smile/deploy/` is now the deploy: within about two minutes
   (Argo CD polls every 60 s plus up to 60 s of jitter; Refresh in the UI skips
   the wait) Argo CD renders the new hashed ConfigMaps and the pod rolls.
 
@@ -210,12 +210,12 @@ guide's "umbrella chart" advice predates multi-source Applications.
    credential and already appears in `docs/sparkey-cutover-runbook.md`.
    Terraform's `templatefile()` renders the same text, so its plan is unchanged.
 2. **Mapped files are generated.** `scripts/render_smile_mapped_files.py`
-   writes `deploy/smilecdr/mapped-files.yaml` (path and exact bytes of the
+   writes `smile/deploy/mapped-files.yaml` (path and exact bytes of the
    twelve package specs and scripts), parses it back and fails unless every
    file round-trips byte for byte; the chart hashes each file into a ConfigMap
    name, so a changed trailing newline is a pod roll. `validate-config.yml`
    fails a PR whose copy is stale. The script's list is the single list: after
-   the hand-over `terraform/main.tf` reads the same file. Argo CD 3.6.2 also
+   the hand-over `smile/terraform/main.tf` reads the same file. Argo CD 3.6.2 also
    resolves `$ref` paths in `helm.fileParameters` (`reposerver/repository/repository.go`),
    which would avoid the generated file, but `--set-file` keys with dots in
    them (`package-aucore-3.0.0-ballot1.json`) need escaping, and the list would
@@ -228,7 +228,7 @@ that matters, as long as two things cannot drift silently:
 
 - **What the module injects.** After any `terraform apply` here, and before a
   module or chart bump, run
-  `python3 scripts/smile_argo_check.py values --argo-repo <sparked-argo> --terraform-output <(cd terraform && terraform output -json smilecdr_helm_values)`.
+  `python3 scripts/smile_argo_check.py values --argo-repo <sparked-argo> --terraform-output <(cd smile/terraform && terraform output -json smilecdr_helm_values)`.
   It fails on any value the module would set differently from the Application's
   files, for example a new secret, a renamed role or a changed database block
   in a new module release. The output includes the module's own `--set`
@@ -246,7 +246,7 @@ that matters, as long as two things cannot drift silently:
   still compares strictly, and before the ESO step nothing is normalized.
 - **The module and chart versions.** sdh-deps v9.0.2 and chart 9.0.2 are
   released together. `smile_argo_check.py pairing` (this repository's CI)
-  checks that the module ref and `helm_chart_version` in `terraform/main.tf`
+  checks that the module ref and `helm_chart_version` in `smile/terraform/main.tf`
   agree; sparked-argo's `scripts/check-smilecdr-pairing.py` (its CI) checks
   that the Application's `targetRevision` equals them on `main` here. Bump this
   repository first (Terraform only, no deploy), run the `values` check, then
@@ -320,7 +320,7 @@ with a second person watching. Rehearsed offline; the live steps are 3 to 6.
    (the state bucket is versioned, so this is recoverable):
 
    ```bash
-   cd terraform
+   cd smile/terraform
    terraform init -reconfigure -backend-config=backend-sparkey.hcl
    terraform state rm 'module.smile_cdr_dependencies.helm_release.smilecdr[0]'
    ```
@@ -399,7 +399,7 @@ sparked-argo PR and a separate sync, after the adoption sync.
   start on the old values: rotate after cleanup, not before.
 - **Chart values** switch each secret to `type: k8sSecret` (database
   `connectionConfigSource.source`) with the new name, in `values-account.yaml`,
-  the last value file, so `module-config/` stays as Terraform passes it. The
+  the last value file, so `smile/module-config/` stays as Terraform passes it. The
   chart then renders no SecretProviderClass and no CSI volume. The render
   against the live release (`smile_argo_check.py render`) differs in exactly
   two objects: the SecretProviderClass (no longer rendered; pruned) and the
@@ -431,7 +431,7 @@ uses the driver; removing it is a separate cleanup after the event.
 
 ## How day-to-day changes work afterwards
 
-- **A config change** is a PR to `module-config/`, and merging it is the
+- **A config change** is a PR to `smile/module-config/`, and merging it is the
   deploy. The ruleset on `main` (one approval) is the review gate, and
   whoever merges picks the moment. Within about two minutes Argo CD renders a
   new hashed ConfigMap, the pod template changes, and the pod rolls (up to the
@@ -468,7 +468,7 @@ sync (UI Sync, Prune ticked, never Replace or Force) still goes through for an
 emergency fix. Because Argo CD renders this repository's `main` at sync time,
 an emergency sync ships everything merged here since the last sync, and the
 automated sync ships whatever was merged during the freeze once the window
-closes: the freeze includes no merges to `module-config/` or `deploy/`, and an
+closes: the freeze includes no merges to `smile/module-config/` or `smile/deploy/`, and an
 emergency sync starts by reading App Diff. Node expiry on the `on-demand-prod` pool is
 a separate control (Karpenter) and is not affected by this change.
 

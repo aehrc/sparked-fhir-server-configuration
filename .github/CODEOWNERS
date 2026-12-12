@@ -3,4 +3,4 @@
 
 # Workflow and infrastructure changes require team review
 .github/workflows/** @aehrc/sparked-team
-terraform/** @aehrc/sparked-team
+smile/terraform/** @aehrc/sparked-team

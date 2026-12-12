@@ -5,7 +5,7 @@
  * server, so the accepted scope and redirect URI shapes and the tenant
  * ownership rule are pinned here, with how issue form bodies are read and the
  * FHIR server URL a test data load issue may name. Every scope already
- * registered from this repository (module-config/*-clients.json), and every
+ * registered from this repository (smile/module-config/*-clients.json), and every
  * http(s) redirect URI, must stay accepted. A native app's private-use scheme (platypus-health://)
  * was never accepted from an issue and is registered by hand.
  *
@@ -55,8 +55,8 @@ const refused = [
 for (const s of refused) expect(`scope refused: ${s}`, checks.isScope(s), false);
 
 // Every scope already registered from this repository stays accepted.
-for (const file of fs.readdirSync(path.join(ROOT, 'module-config')).filter(f => f.endsWith('-clients.json'))) {
-  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'module-config', file), 'utf8'));
+for (const file of fs.readdirSync(path.join(ROOT, 'smile', 'module-config')).filter(f => f.endsWith('-clients.json'))) {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'smile', 'module-config', file), 'utf8'));
   for (const client of data.clients || []) {
     for (const s of client.scopes || []) {
       expect(`${file} ${client.clientId || client.client_id} scope ${s}`, checks.isScope(s), true);

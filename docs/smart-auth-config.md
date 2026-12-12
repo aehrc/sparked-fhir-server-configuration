@@ -19,7 +19,7 @@ Supporting pieces:
 
 - **Token signing**: `openid.signing.keystore_id = smilecdr-token-signing`
   (a dedicated keystore, not the built-in `default-keystore`).
-- **Launch context**: `module-config/smart-post-authorize.js` runs at token
+- **Launch context**: `smile/module-config/smart-post-authorize.js` runs at token
   issuance. It injects patient/encounter context from EHR launch tokens and
   sets `fhirUser` to the correct Practitioner (Smile CDR otherwise invents a
   RelatedPerson). Backend service (client credentials) flows are skipped.
@@ -138,14 +138,14 @@ Supporting pieces:
   them by hand (see [fhirfrog-tenant.md](fhirfrog-tenant.md) and
   `scripts/manage_smart_users.py`). `.github/workflows/register-smart-clients.yml`
   is a separate manual dispatch for bulk or single registrations, and
-  `module-config/connectathon-clients.json` holds the bulk connectathon set.
+  `smile/module-config/connectathon-clients.json` holds the bulk connectathon set.
   Both workflows call the API at its in-cluster Service address
   (`SMILECDR_ADMIN_URL`), so they run on `arc-runner-smile-admin`, the scale
   set reserved for the registration jobs. A run from a workstation uses the
   public admin route, which the gateway allowlists by client address (the
   CSIRO VPN pools; a CSIRO site without the VPN is not on the list).
 - **Users**: `scripts/manage_smart_users.py` creates users in
-  `local_security` (definitions in `module-config/connectathon-users.json`).
+  `local_security` (definitions in `smile/module-config/connectathon-users.json`).
 - **Anonymous access**: deliberately enabled for the public sandbox. The
   `ANONYMOUS` user has `FHIR_ALL_READ` restricted to the `DEFAULT` partition,
   so tenant partitions are only reachable with credentials scoped to them.
@@ -153,7 +153,7 @@ Supporting pieces:
 ## Where config lives: the drift model
 
 The sparkey deployment runs the node in `PROPERTIES_UNLOCKED` mode:
-`module-config/values-sparkey.yaml` sets `config.database: false` and
+`smile/module-config/values-sparkey.yaml` sets `config.database: false` and
 `config.troubleshooting: true` for `aucore`, overriding the
 `config.database: true` inherited from `simplified-multinode.yaml`. That means:
 
@@ -169,7 +169,7 @@ The sparkey deployment runs the node in `PROPERTIES_UNLOCKED` mode:
    of the merge it renders the new config and rolls the pod
    ([sparkey-deploy-runbook.md](sparkey-deploy-runbook.md), section A).
 
-So anything that must persist belongs in `module-config/`, deployed by a
+So anything that must persist belongs in `smile/module-config/`, deployed by a
 merge. The earlier model, in which the database was authoritative and the
 properties seeded only the first boot, applied to the decommissioned
 `sparked-smilecdr` deployment.
@@ -310,7 +310,7 @@ write as one and has no partition-scoped read-only variant:
 2. **Reject `DEFAULT` writes with the consent service.** Granting `DEFAULT`
    partition access also permits writes to it, which ADR 0001 forbids for
    participants. The consent service
-   [`module-config/consent-default-readonly.js`](../module-config/consent-default-readonly.js)
+   [`smile/module-config/consent-default-readonly.js`](../smile/module-config/consent-default-readonly.js)
    rejects write verbs (and transaction write entries) whose request partition is
    `DEFAULT`, exempting curator accounts. It is wired on the **FHIR REST
    Endpoint** module, not persistence, via `consent_service.enabled` and

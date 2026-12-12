@@ -2,7 +2,7 @@
 
 > **Historical: describes the decommissioned `sparked-smilecdr` stack.** That
 > dedicated cluster deployment was destroyed on 2026-08-27 (#89). Its state key,
-> `terraform/backend.hcl`, the `smilecdr_iam_role_name` pin and the `/ereq/`
+> `smile/terraform/backend.hcl`, the `smilecdr_iam_role_name` pin and the `/ereq/`
 > verification steps below all belong to it and no longer apply. **Do not
 > deploy from this document.** The current deploy runbook is
 > [sparkey-deploy-runbook.md](sparkey-deploy-runbook.md), which carries over the
@@ -22,10 +22,10 @@ workflow (`.github/workflows/smile-application.yml`, since removed) was disabled
 `terraform plan`/`apply` against live infrastructure in a public repository would publish
 plan output (secret ARNs, resource IDs, topology) to PR comments, job summaries,
 artifacts, and run logs. All real deploys are done from a workstation with the gitignored
-`terraform/backend.hcl` and `terraform/terraform.tfvars`.
+`smile/terraform/backend.hcl` and `smile/terraform/terraform.tfvars`.
 
 For a one-off recovery from module or provider drift (version bumps, resource
-replacements, state surgery), use [`../terraform/REMEDIATION.md`](../terraform/REMEDIATION.md)
+replacements, state surgery), use [`../smile/terraform/REMEDIATION.md`](../smile/terraform/REMEDIATION.md)
 instead; this document covers the normal, steady-state deploy.
 
 ## Prerequisites
@@ -34,7 +34,7 @@ instead; this document covers the normal, steady-state deploy.
   the root `provider.tf` only pins `>= 1.5`, but the module constraint is the binding one).
 - **AWS credentials** for the Sparked AWS account (region `ap-southeast-2`), typically via
   AWS SSO with admin access. Confirm with `aws sts get-caller-identity`.
-- **The two gitignored config files present in `terraform/`** with real values (see one-time
+- **The two gitignored config files present in `smile/terraform/`** with real values (see one-time
   setup below):
   - `backend.hcl`, the S3 state bucket name **and the state key**. This deployment uses
     `infra/smile-app/prod.tfstate`. The key used to be hardcoded in `provider.tf` and moved
@@ -54,7 +54,7 @@ instead; this document covers the normal, steady-state deploy.
 ## One-time setup
 
 ```bash
-cd terraform
+cd smile/terraform
 cp backend.hcl.example backend.hcl              # set the real state bucket name (key is already in the example)
 cp terraform.tfvars.example terraform.tfvars    # set s3_bucket_name, cdr_regcred_secret_arn, smilecdr_iam_role_name
 terraform init -reconfigure -backend-config=backend.hcl
@@ -81,7 +81,7 @@ Pick a low-usage window; brief downtime is acceptable (the server is used mainly
 ### 2. Init and plan
 
 ```bash
-cd terraform
+cd smile/terraform
 terraform init -backend-config=backend.hcl   # re-run after module/provider changes; add -upgrade to bump
 terraform plan -out main.tfplan
 ```
@@ -95,7 +95,7 @@ Read the plan before applying. The bar for a steady-state change is:
 - No replacement of the KMS secrets alias or the `smilecdr-users-json` / DB-user secrets.
 
 If the plan shows unexpected destroys or replacements, do not apply. That is drift; follow
-[`../terraform/REMEDIATION.md`](../terraform/REMEDIATION.md).
+[`../smile/terraform/REMEDIATION.md`](../smile/terraform/REMEDIATION.md).
 
 ### 4. Apply
 

@@ -3,14 +3,14 @@
 SMART Auth Module Config Reconciliation
 
 Node module config is database-backed (config.database: true in
-module-config/simplified-multinode.yaml), so console edits are authoritative
+smile/module-config/simplified-multinode.yaml), so console edits are authoritative
 at runtime and the Helm values only seed a first boot. This script makes the
 repo the source of truth again: it diffs the canonical smart_auth
-configuration (including module-config/smart-post-authorize.js) against the
+configuration (including smile/module-config/smart-post-authorize.js) against the
 live Admin JSON API and applies the differences.
 
 Canonical configuration per node:
-    post_authorize_script.text   rendered from module-config/smart-post-authorize.js
+    post_authorize_script.text   rendered from smile/module-config/smart-post-authorize.js
                                  with the DEFAULT_AUDIENCE_BASE node segment
                                  rewritten to the target node
     post_authorize_script.file   cleared (the DB-stored text is authoritative;
@@ -86,7 +86,7 @@ MODULE_ID = "smart_auth"
 APP_GALLERY_MODULE_ID = "app_gallery"
 SUPPORTED_NODES = ["aucore"]
 
-SCRIPT_PATH = Path(__file__).resolve().parent.parent / "module-config" / "smart-post-authorize.js"
+SCRIPT_PATH = Path(__file__).resolve().parent.parent / "smile" / "module-config" / "smart-post-authorize.js"
 
 # The node segment in this URL is rewritten per node when rendering the script.
 AUCORE_AUDIENCE_BASE = f"{DEFAULT_BASE_URL}/aucore/fhir/DEFAULT"

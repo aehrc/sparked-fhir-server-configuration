@@ -37,7 +37,7 @@ jobs:
             core.setOutput('issue_number', issueNumber);
 
       # Both IG release and TX content change PRs carry auto-pr-created, but
-      # only a change to module-config/ or deploy/ reaches a live service on
+      # only a change to smile/module-config/ or smile/deploy/ reaches a live service on
       # merge (Argo CD rolls Smile). The changed paths decide which notice is
       # posted, so a TX requester is never told Smile is rolling, and a PR that
       # touches both keeps the TX hand steps alongside the Smile notice.
@@ -56,7 +56,7 @@ jobs:
             const paths = files.map(f => f.filename);
             const under = prefixes => paths.some(p => prefixes.some(prefix => p.startsWith(prefix)));
 
-            const smile = under(['module-config/', 'deploy/']);
+            const smile = under(['smile/module-config/', 'smile/deploy/']);
             const tx = under(['terminology-servers/']);
             const kind = smile && tx ? 'both' : smile ? 'smile' : tx ? 'tx' : 'other';
             console.log(`Changed paths: ${paths.join(', ')}`);
@@ -93,7 +93,7 @@ jobs:
             Once the roll has finished (one pod, Ready), a repo admin checks the node, including a read-only "Re/load IG Packages" dry run that lists package drift both ways, and then labels this issue \`deployed\`. A live "Re/load IG Packages" run follows only if the post-roll dry run shows a missing package version, and never during the roll: the new pod is already installing the same packages, and a second install stacked on top of it is unsafe.
 
             ### Event freezes
-            During an event change freeze the automated sync is held, so a merge to \`module-config/\` or \`deploy/\` ships only with a manual sync, or by itself when the freeze ends. That is why such merges are not made during a freeze, except a fix for an outage.`;
+            During an event change freeze the automated sync is held, so a merge to \`smile/module-config/\` or \`smile/deploy/\` ships only with a manual sync, or by itself when the freeze ends. That is why such merges are not made during a freeze, except a fix for an outage.`;
 
             const txSteps = `- **tx.dev**: a repo admin adds the matching entry to the \`hl7au-dev\` Atomio feed by hand ([IG release runbook step 1.1](${runbook}#step-1-1))
             - **tx.hl7**: a repo admin hands the change to its HL7 AU owners ([runbook step 7.2](${runbook}#step-7-2))`;
@@ -115,7 +115,7 @@ jobs:
             Only the line for the servers this PR targets applies. ${txFreeze} A repo admin labels this issue \`deployed\` only once Smile has passed its post-roll checks and the terminology server has the change.`;
 
             const otherSection = `### Deployment
-            This PR changed nothing under \`module-config/\`, \`deploy/\` or \`terminology-servers/\`, so the merge rolls no server. A repo admin will follow up here and label this issue \`deployed\` once the change is live.`;
+            This PR changed nothing under \`smile/module-config/\`, \`smile/deploy/\` or \`terminology-servers/\`, so the merge rolls no server. A repo admin will follow up here and label this issue \`deployed\` once the change is live.`;
 
             const kind = process.env.KIND;
             const sections = {
@@ -168,7 +168,7 @@ jobs:
             } else if (kind === 'both') {
               deployLine = `${smileLine}\n- The terminology server part changes nothing live: ${txLine}`;
             } else {
-              deployLine = 'A change to `module-config/` or `deploy/` still deploys on merge (Argo CD syncs `main` automatically); a change under `terminology-servers/` changes nothing live';
+              deployLine = 'A change to `smile/module-config/` or `smile/deploy/` still deploys on merge (Argo CD syncs `main` automatically); a change under `terminology-servers/` changes nothing live';
             }
 
             await github.rest.issues.createComment({

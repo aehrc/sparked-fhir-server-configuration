@@ -22,8 +22,8 @@ on:
       - main
     paths:
       - 'igs.yaml'
-      - 'module-config/simplified-multinode.yaml'
-      - 'module-config/packages/**'
+      - 'smile/module-config/simplified-multinode.yaml'
+      - 'smile/module-config/packages/**'
       - 'scripts/restore_unversioned_defaults.py'
       - 'scripts/ig_catalogue.py'
       - '.github/workflows/restore-unversioned-defaults.yml'

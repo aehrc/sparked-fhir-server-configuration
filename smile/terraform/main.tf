@@ -27,7 +27,7 @@ module "smile_cdr_dependencies" {
   # the v9.1.x/v9.2.0 module releases break plan for multi-node copyFiles, see
   # docs/smilecdr-2026.05-upgrade-plan.md). Chart v9 supports Smile CDR
   # 2025.05.R01 through 2026.05.R01; cdrVersion stays pinned independently in
-  # module-config/values-common.yaml.
+  # smile/module-config/values-common.yaml.
   helm_chart_version = "9.0.2"
 
   # The module default is 600s, which is shorter than Smile CDR's own startup
@@ -55,7 +55,7 @@ module "smile_cdr_dependencies" {
 
   # ORDER MATTERS: helm merges these left to right, so a later file overrides an
   # earlier one. Overlays must come last. The Argo CD Application lists the same
-  # files in the same order, followed by deploy/smilecdr/mapped-files.yaml and
+  # files in the same order, followed by smile/deploy/mapped-files.yaml and
   # its account values; scripts/smile_argo_check.py values compares the two.
   helm_chart_values = concat(
     [
@@ -69,9 +69,9 @@ module "smile_cdr_dependencies" {
 
   # The package specs and scripts mounted into config_seeding, from the same
   # generated file the Argo CD Application reads (scripts/render_smile_mapped_files.py
-  # writes it from module-config/; CI fails a stale copy). One list, not two.
+  # writes it from smile/module-config/; CI fails a stale copy). One list, not two.
   helm_chart_mapped_files = [
-    for name, f in yamldecode(file("../deploy/smilecdr/mapped-files.yaml")).mappedFiles : {
+    for name, f in yamldecode(file("../deploy/mapped-files.yaml")).mappedFiles : {
       name     = name
       location = trimprefix(f.path, "/home/smile/smilecdr/")
       data     = f.data
@@ -79,7 +79,7 @@ module "smile_cdr_dependencies" {
   ]
 
   # users.json is mounted via the chart's `secrets.usersConfig` block in
-  # module-config/values-common.yaml (secretArn set below), with IRSA read access
+  # smile/module-config/values-common.yaml (secretArn set below), with IRSA read access
   # granted in iam-users-secret.tf. The module's `extra_secrets` input is not used:
   # it would surface a second, redundant CSI secret mount of the same secret.
 
@@ -121,7 +121,7 @@ module "smile_cdr_dependencies" {
       # In-place major upgrade to PostgreSQL 16 (Smile CDR 2026.05 recommends 16;
       # PG14 community EOL is 2026-11). The pin must match the live version before
       # the change; Aurora does not support downgrades, so a mismatch produces an
-      # invalid destroy/replace. See terraform/REMEDIATION.md and
+      # invalid destroy/replace. See smile/terraform/REMEDIATION.md and
       # docs/aurora-pg16-upgrade-plan.md. allow_major_version_upgrade and
       # apply_immediately are required for the engine change to run at apply time
       # rather than the maintenance window; both are safe to leave set.
@@ -318,7 +318,7 @@ locals {
   }
 }
 
-# module-config/simplified-multinode.yaml names the generator jar bucket as a
+# smile/module-config/simplified-multinode.yaml names the generator jar bucket as a
 # literal (Argo CD cannot template it); var.s3_bucket_name is what the IRSA role
 # may read and where the jars below are uploaded. Warn when the two part.
 check "smile_jar_bucket_matches_values" {
@@ -330,7 +330,7 @@ check "smile_jar_bucket_matches_values" {
         ]
       ]
     ]))
-    error_message = "module-config/simplified-multinode.yaml names a copyFiles bucket other than var.s3_bucket_name."
+    error_message = "smile/module-config/simplified-multinode.yaml names a copyFiles bucket other than var.s3_bucket_name."
   }
 }
 
@@ -342,7 +342,7 @@ check "smile_jar_bucket_matches_values" {
 #
 # One resource per version, and the version is spelled out rather than interpolated, so the
 # Validate YAML Configuration check can confirm every module-config path named here resolves to a
-# file that is actually committed. A fileset() over module-config/lib would make adding a version a
+# file that is actually committed. A fileset() over smile/module-config/lib would make adding a version a
 # one-file commit, but it would also defeat that check, so versions are enumerated instead.
 #
 # 1.0.0 is retained: the hl7au node still names it, disabled though that node is.

@@ -226,16 +226,16 @@ def main():
     parser.add_argument(
         '--config-file',
         type=Path,
-        default=Path('module-config/simplified-multinode.yaml'),
-        help='Path to simplified-multinode.yaml (default: module-config/simplified-multinode.yaml)'
+        default=Path('smile/module-config/simplified-multinode.yaml'),
+        help='Path to simplified-multinode.yaml (default: smile/module-config/simplified-multinode.yaml)'
     )
 
     parser.add_argument(
         '--packages-dir',
         type=Path,
-        default=Path('module-config/packages'),
+        default=Path('smile/module-config/packages'),
         help='Directory holding package-*.json files, used to match packages by '
-             'id for in-place version replacement (default: module-config/packages)'
+             'id for in-place version replacement (default: smile/module-config/packages)'
     )
 
     parser.add_argument(

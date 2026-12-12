@@ -7,8 +7,8 @@
 #
 # Each target applies the catalogue itself, by pulling this public file:
 #   smile        Smile CDR node aucore, seeded from this repository:
-#                scripts/smile_seed.py renders the seed (module-config/ and
-#                deploy/smilecdr/mapped-files.yaml) from the smile entries
+#                scripts/smile_seed.py renders the seed (smile/module-config/ and
+#                smile/deploy/mapped-files.yaml) from the smile entries
 #   tx-dev       tx.dev.hl7.org.au (the hl7au-dev feed, aehrc/fhir-ig-feeder)
 #   inferno-dev  staging Inferno, development.inferno.sparked-fhir.com
 #   inferno      production Inferno, inferno.hl7.org.au
@@ -55,7 +55,7 @@
 #     override is still needed by each entry its `for` names
 #   - a version must be on packages.fhir.org (or at its `source`), except a
 #     planned one before its expected date
-#   - every package aucore seeds (module-config/) is a smile entry with the
+#   - every package aucore seeds (smile/module-config/) is a smile entry with the
 #     same install settings, and the Smile seed is what scripts/smile_seed.py
 #     renders from the smile entries, each seeded entry after the seeded
 #     entries it declares (one recorded exception, ORDER_EXCEPTIONS in the
@@ -65,8 +65,8 @@
 # (template 07) automatically (.github/workflows/ig-tracking-issues.yml); an
 # added smile entry older than its package's unversioned_default says so there.
 #
-# State recorded 12 Dec 2026 from: module-config/simplified-multinode.yaml
-# (aucore startup_installation_specs) and module-config/packages/; tx.dev
+# State recorded 12 Dec 2026 from: smile/module-config/simplified-multinode.yaml
+# (aucore startup_installation_specs) and smile/module-config/packages/; tx.dev
 # StructureDefinition?url=<au-patient | au-core-patient | au-ps-patient |
 # au-erequesting-servicerequest-path>&_elements=version; /suites/api/test_suites
 # on both Inferno sites; the loader's /api/v1/public/nodes; packages.fhir.org.
@@ -74,7 +74,7 @@
 schema_version: 1
 
 # smile_file_stem names a package's seed files on Smile,
-# module-config/packages/package-<stem>-<version>.json. Every package with a
+# smile/module-config/packages/package-<stem>-<version>.json. Every package with a
 # smile entry has one. It cannot change once the package is seeded: the
 # generator finds the seeded files no longer match and stops, rather than
 # rename them (a rename would roll aucore).
@@ -101,8 +101,8 @@ provided_by_smile:
   # until #154.
   - {package: hl7.fhir.uv.extensions.r4, version: 5.4.1}
 
-# Package files Smile mounts (module-config/values-common.yaml mappedFiles,
-# deploy/smilecdr/mapped-files.yaml) that aucore does not seed and no entry
+# Package files Smile mounts (smile/module-config/values-common.yaml mappedFiles,
+# smile/deploy/mapped-files.yaml) that aucore does not seed and no entry
 # renders. Both are named by the disabled ereq node's seed, kept verbatim for a
 # one-line revert (#87). A retired entry's file that a disabled node still
 # names needs no line here: the generator keeps it mounted by itself.

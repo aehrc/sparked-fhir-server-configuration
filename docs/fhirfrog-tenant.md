@@ -40,11 +40,11 @@ hand, substituting the real secret into the `PUT` as described below.
 
 Seeded from here:
 
-- `module-config/fhirfrog-clients.json`: the `frog-runner` Backend Service client.
+- `smile/module-config/fhirfrog-clients.json`: the `frog-runner` Backend Service client.
 
 ```bash
 python scripts/register_smart_client.py --bulk \
-  --clients-file module-config/fhirfrog-clients.json --node aucore \
+  --clients-file smile/module-config/fhirfrog-clients.json --node aucore \
   --secret-file ./frog-runner-secret.txt
 ```
 
@@ -84,7 +84,7 @@ reads and writes together, so the consent service is the *only* thing standing
 between a `DEFAULT` grant and `DEFAULT` write.
 
 **Update: the consent service is now wired and enforcing on `aucore`.** It was
-not when this tenant was set up. `module-config/consent-default-readonly.js` was
+not when this tenant was set up. `smile/module-config/consent-default-readonly.js` was
 wired on the `aucore` FHIR endpoint in observe mode and switched to enforce on
 2026-08-19 (`ENFORCE = true`; see
 [consent-service-rollout.md](consent-service-rollout.md)), so participant writes

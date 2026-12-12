@@ -129,7 +129,7 @@ jobs:
               echo "::warning::PR #$pr ($BRANCH) has commits by $people; leaving it as it is. Merge or close it and the next run proposes again."
               exit 0
             fi
-            if git diff --quiet FETCH_HEAD -- igs.yaml igs.json module-config deploy/smilecdr/mapped-files.yaml; then
+            if git diff --quiet FETCH_HEAD -- igs.yaml igs.json smile/module-config smile/deploy/mapped-files.yaml; then
               echo "PR #$pr already proposes this change; nothing to push."
               exit 0
             fi
@@ -137,7 +137,7 @@ jobs:
 
           # From main: with no open PR, any earlier branch (a merged or closed PR's) is replaced.
           git checkout -B "$BRANCH"
-          git add igs.yaml igs.json module-config deploy/smilecdr/mapped-files.yaml
+          git add igs.yaml igs.json smile/module-config smile/deploy/mapped-files.yaml
           git commit --quiet -m "$TITLE" \
             -m "Found on packages.fhir.org by the IG version watcher (scripts/ig_watch.py). The targets follow each package's newest entry or its watch.targets; the person merging decides them and the unversioned default."
           if [ -n "$pr" ]; then

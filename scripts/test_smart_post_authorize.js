@@ -1,5 +1,5 @@
 /**
- * Unit tests for module-config/smart-post-authorize.js.
+ * Unit tests for smile/module-config/smart-post-authorize.js.
  *
  * The post-authorize script runs on every SMART login on aucore (Inferno,
  * connectathon users, Platypus, sandboxes), and aucore is the only Smile CDR
@@ -35,7 +35,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SCRIPT = path.join(__dirname, '..', 'module-config', 'smart-post-authorize.js');
+const SCRIPT = path.join(__dirname, '..', 'smile', 'module-config', 'smart-post-authorize.js');
 const SOURCE = fs.readFileSync(SCRIPT, 'utf8');
 
 const AUD = 'https://smile.sparked-fhir.com/aucore/fhir/DEFAULT';

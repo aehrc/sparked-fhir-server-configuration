@@ -103,9 +103,9 @@ class AuthoritiesTests(unittest.TestCase):
         self.assertIn({"permission": "FHIR_ACCESS_PARTITION_NAME", "argument": "VENDOR-X"}, auths)
 
     def test_committed_clients_keep_their_grants(self):
-        """The backend clients registered from module-config map as before."""
+        """The backend clients registered from smile/module-config map as before."""
         expected = {"system/*.read": READ, "system/*.*": READ | WRITE}
-        for path in sorted((ROOT / "module-config").glob("*-clients.json")):
+        for path in sorted((ROOT / "smile" / "module-config").glob("*-clients.json")):
             for client in json.loads(path.read_text()).get("clients", []):
                 for scope in client.get("scopes", []):
                     if scope in expected:

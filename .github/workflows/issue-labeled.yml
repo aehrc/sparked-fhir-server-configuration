@@ -237,7 +237,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
           echo "--- generated package file ---"
-          jq empty "module-config/packages/$(grep '^package_file_name=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+          jq empty "smile/module-config/packages/$(grep '^package_file_name=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
 
       - name: Commit changes
         env:
@@ -250,10 +250,10 @@ jobs:
         run: |
           # -A stages modifications, additions AND deletions (superseded files)
           git add -A \
-            module-config/packages \
-            module-config/simplified-multinode.yaml \
-            module-config/values-common.yaml \
-            terraform/main.tf
+            smile/module-config/packages \
+            smile/module-config/simplified-multinode.yaml \
+            smile/module-config/values-common.yaml \
+            smile/terraform/main.tf
 
           REMOVED_LINE=""
           if [ -n "$ORPHANED_FILES" ]; then
@@ -265,10 +265,10 @@ jobs:
           Auto-generated from issue #$ISSUE_NUMBER
 
           Changes:
-          - Created module-config/packages/$PACKAGE_FILE_NAME
+          - Created smile/module-config/packages/$PACKAGE_FILE_NAME
           - Updated simplified-multinode.yaml for nodes: $SELECTED_NODES (replacing any prior version in place)
           - Updated values-common.yaml mappedFiles section
-          - Updated terraform/main.tf to reference new package
+          - Updated smile/terraform/main.tf to reference new package
           $REMOVED_LINE
 
           Implements: #$ISSUE_NUMBER"
@@ -320,10 +320,10 @@ jobs:
             - **Requested Nodes**: ${selectedNodes}
 
             ### Changes Made (Auto-generated)
-            - Created \`module-config/packages/${packageFileName}\`
+            - Created \`smile/module-config/packages/${packageFileName}\`
             - Updated \`simplified-multinode.yaml\` for nodes: ${selectedNodes}
             - Updated \`values-common.yaml\` mappedFiles section
-            - Updated \`terraform/main.tf\` to reference new package
+            - Updated \`smile/terraform/main.tf\` to reference new package
 
             ### Admin Review Checklist
             Please verify before approving:
@@ -393,10 +393,10 @@ jobs:
             **PR #${prNumber}**: ${prUrl}
 
             ### What was generated:
-            - Package file: \`module-config/packages/${packageFileName}\`
+            - Package file: \`smile/module-config/packages/${packageFileName}\`
             - Updated: \`simplified-multinode.yaml\` for requested nodes
             - Updated: \`values-common.yaml\` mappedFiles section
-            - Updated: \`terraform/main.tf\`
+            - Updated: \`smile/terraform/main.tf\`
 
             ### Next Steps:
             1. **Repo admins will review** the generated configuration

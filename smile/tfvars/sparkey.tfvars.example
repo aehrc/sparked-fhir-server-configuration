@@ -3,7 +3,7 @@
 #   terraform init -reconfigure -backend-config=backend-sparkey.hcl
 #   terraform plan -var-file=../tfvars/sparkey.tfvars
 #
-# Copy to tfvars/sparkey.tfvars (gitignored) and add the two values that are not
+# Copy to smile/tfvars/sparkey.tfvars (gitignored) and add the two values that are not
 # committed: cdr_regcred_secret_arn and s3_bucket_name.
 
 cluster_name = "sparkey"
@@ -45,7 +45,7 @@ extra_values_files = ["../module-config/values-sparkey.yaml"]
 
 # MUST be set explicitly to null, not merely omitted.
 #
-# terraform/terraform.tfvars is auto-loaded by terraform on every run, and the
+# smile/terraform/terraform.tfvars is auto-loaded by terraform on every run, and the
 # copy used for the original deployment pins
 # smilecdr_iam_role_name = "smile-smilecdr-dff66d5832d6f1c8". A -var-file only
 # overrides the variables it actually mentions, so omitting this one here does

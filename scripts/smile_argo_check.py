@@ -15,13 +15,13 @@ resolve to this repository, `$deploy/` paths to the sparked-argo checkout.
   dry-run  Server-side dry run (`kubectl diff`) of that render, carrying the
            annotation Argo CD adds, against the live objects. Fails on any
            change other than Argo CD's own metadata annotations.
-  pairing  The sdh-deps module ref and helm_chart_version in terraform/main.tf
+  pairing  The sdh-deps module ref and helm_chart_version in smile/terraform/main.tf
            name the same release, and (with --argo-repo) the Application's
            chart targetRevision matches them.
 
 Examples:
   python3 scripts/smile_argo_check.py values --argo-repo ../sparked-argo \\
-    --terraform-output <(cd terraform && terraform output -json smilecdr_helm_values)
+    --terraform-output <(cd smile/terraform && terraform output -json smilecdr_helm_values)
   python3 scripts/smile_argo_check.py values --argo-repo ../sparked-argo \\
     --helm-values <(helm get values smilecdr -n smile --kube-context sparkey -o yaml)
   python3 scripts/smile_argo_check.py render --argo-repo ../sparked-argo \\
@@ -478,18 +478,18 @@ def cmd_dry_run(args) -> int:
 
 
 def terraform_versions() -> tuple:
-    main_tf = (ROOT / "terraform" / "main.tf").read_text()
+    main_tf = (ROOT / "smile" / "terraform" / "main.tf").read_text()
     ref = re.search(r'^\s*source\s*=\s*"git::https://gitlab\.com/smilecdr-public/smile-dh-helm-charts//src/main/terraform/sdh-deps\?ref=v([0-9.]+)"', main_tf, re.M)
     chart = re.search(r'^\s*helm_chart_version\s*=\s*"([0-9.]+)"', main_tf, re.M)
     if not ref or not chart:
-        sys.exit("terraform/main.tf: could not find the sdh-deps module ref or helm_chart_version")
+        sys.exit("smile/terraform/main.tf: could not find the sdh-deps module ref or helm_chart_version")
     return ref.group(1), chart.group(1)
 
 
 def cmd_pairing(args) -> int:
     module, chart = terraform_versions()
     bad = 0
-    print(f"terraform/main.tf: sdh-deps module v{module}, helm_chart_version {chart}")
+    print(f"smile/terraform/main.tf: sdh-deps module v{module}, helm_chart_version {chart}")
     if module != chart:
         print("  the module ref and helm_chart_version differ: bump them together (docs/smile-deploy.md)")
         bad += 1
@@ -497,7 +497,7 @@ def cmd_pairing(args) -> int:
         app = load_app(args.argo_repo)
         print(f"{APP_FILE}: chart {app['chart']} {app['version']}")
         if app["version"] != chart:
-            print("  the Application's chart version differs from helm_chart_version in terraform/main.tf")
+            print("  the Application's chart version differs from helm_chart_version in smile/terraform/main.tf")
             bad += 1
     print("pairing OK" if not bad else "pairing BROKEN")
     return 1 if bad else 0

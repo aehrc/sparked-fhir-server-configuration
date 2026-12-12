@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fetch or push the two gitignored files that a local Smile CDR apply needs:
 #
-#   tfvars/sparkey.tfvars           <->  Secrets Manager sparked/smile/terraform/sparkey-tfvars
-#   terraform/backend-sparkey.hcl   <->  Secrets Manager sparked/smile/terraform/backend-sparkey-hcl
+#   smile/tfvars/sparkey.tfvars           <->  Secrets Manager sparked/smile/terraform/sparkey-tfvars
+#   smile/terraform/backend-sparkey.hcl   <->  Secrets Manager sparked/smile/terraform/backend-sparkey-hcl
 #
 # Both hold identifiers (state bucket and key, secret and role names), not
 # credentials. They stay out of git because this repository is public; they live
@@ -37,8 +37,8 @@ TFVARS_SECRET="${SMILE_TFVARS_SECRET:-sparked/smile/terraform/sparkey-tfvars}"
 BACKEND_SECRET="${SMILE_BACKEND_SECRET:-sparked/smile/terraform/backend-sparkey-hcl}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TFVARS_FILE="$REPO_ROOT/tfvars/sparkey.tfvars"
-BACKEND_FILE="$REPO_ROOT/terraform/backend-sparkey.hcl"
+TFVARS_FILE="$REPO_ROOT/smile/tfvars/sparkey.tfvars"
+BACKEND_FILE="$REPO_ROOT/smile/terraform/backend-sparkey.hcl"
 
 # Secrets Manager's limit for a secret value.
 MAX_BYTES=65536
@@ -128,7 +128,7 @@ describe() {
 }
 
 # ignored_name FILE TAG: FILE with TAG inserted before its extension, for example
-# tfvars/sparkey.tfvars -> tfvars/sparkey.TAG.tfvars, which .gitignore still covers.
+# smile/tfvars/sparkey.tfvars -> smile/tfvars/sparkey.TAG.tfvars, which .gitignore still covers.
 ignored_name() {
   local file="$1" tag="$2"
   echo "${file%.*}.$tag.${file##*.}"
@@ -156,7 +156,7 @@ fetch_one() {
       die "$name differs from $secret. If your local copy is the newer one, run 'push'; to discard it and take the stored copy, run 'fetch --force'."
     fi
     # Keep the extension last so the backup matches the same .gitignore rule
-    # (*.tfvars, terraform/backend-*.hcl) as the file itself.
+    # (*.tfvars, smile/terraform/backend-*.hcl) as the file itself.
     local backup
     backup="$(ignored_name "$file" "bak-$(date +%Y%m%d%H%M%S)")"
     cp -p "$file" "$backup"
@@ -245,11 +245,11 @@ push_one() {
 }
 
 warn_autoloaded_tfvars() {
-  # terraform/terraform.tfvars is auto-loaded on every run. sparkey.tfvars must
+  # smile/terraform/terraform.tfvars is auto-loaded on every run. sparkey.tfvars must
   # override every variable it sets (see sparkey.tfvars.example), so warn rather
   # than fail.
-  if [ -f "$REPO_ROOT/terraform/terraform.tfvars" ]; then
-    echo "note       terraform/terraform.tfvars exists and is auto-loaded by every terraform run;" \
+  if [ -f "$REPO_ROOT/smile/terraform/terraform.tfvars" ]; then
+    echo "note       smile/terraform/terraform.tfvars exists and is auto-loaded by every terraform run;" \
          "it is a leftover of the destroyed dedicated-cluster stack and is not needed for sparkey"
   fi
 }

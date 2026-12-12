@@ -3,7 +3,7 @@
 
 No network: declared dependencies come from DEPS below (read from each
 package's package.json on 12 Dec 2026), and every run writes into a copy of
-module-config/ and deploy/smilecdr/."""
+smile/module-config/ and smile/deploy/."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def tree():
 
 
 # What the generator writes, relative to the repository root.
-OWNED = (Path("module-config"), Path("deploy") / "smilecdr")
+OWNED = (Path("smile") / "module-config", Path("smile") / "deploy")
 
 
 def tree_diff(committed: Path, rendered: Path) -> str:

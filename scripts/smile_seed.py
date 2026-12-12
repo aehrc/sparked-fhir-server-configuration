@@ -3,12 +3,12 @@
 
 From the catalogue entries that target smile and are not retired, this writes:
 
-  module-config/packages/package-<stem>-<version>.json  one package spec per entry
-  module-config/simplified-multinode.yaml               aucore's startup_installation_specs
-  module-config/values-common.yaml                      the mappedFiles registrations
-  deploy/smilecdr/mapped-files.yaml                     through render_smile_mapped_files.py
+  smile/module-config/packages/package-<stem>-<version>.json  one package spec per entry
+  smile/module-config/simplified-multinode.yaml               aucore's startup_installation_specs
+  smile/module-config/values-common.yaml                      the mappedFiles registrations
+  smile/deploy/mapped-files.yaml                              through render_smile_mapped_files.py
 
-terraform/main.tf names no package file: it reads deploy/smilecdr/mapped-files.yaml.
+smile/terraform/main.tf names no package file: it reads smile/deploy/mapped-files.yaml.
 
 A merge to main is the deploy: Argo CD renders these files and rolls aucore, so
 any byte this script changes restarts Smile CDR, and a bad seed aborts its
@@ -78,7 +78,7 @@ import render_smile_mapped_files as mapped  # noqa: E402
 from update_node_packages import find_node_package_spec_line  # noqa: E402
 
 REPO_ROOT = c.REPO_ROOT
-PACKAGES = Path("module-config") / "packages"
+PACKAGES = Path("smile") / "module-config" / "packages"
 MULTINODE = mapped.MULTINODE
 VALUES = mapped.VALUES
 MAPPED_OUT = mapped.OUT.relative_to(mapped.ROOT)
@@ -117,7 +117,7 @@ def file_name(data: dict, entry: dict) -> str:
     stem = data["packages"][entry["package"]].get("smile_file_stem")
     if not stem:
         raise SeedError(f"{entry['package']}: a package with a smile entry needs smile_file_stem in packages "
-                        "(the file is module-config/packages/package-<stem>-<version>.json)")
+                        "(the file is smile/module-config/packages/package-<stem>-<version>.json)")
     return f"package-{stem}-{entry['version']}.json"
 
 

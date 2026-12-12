@@ -7,7 +7,7 @@
 #
 # which fails when the module would set anything differently from the
 # Application's value files (aehrc/sparked-argo apps/smilecdr/values-account.yaml
-# and the files under module-config/ and deploy/). Run it after every apply here
+# and the files under smile/module-config/ and smile/deploy/). Run it after every apply here
 # and before bumping the module or the chart.
 #
 # ARNs and names only: the module mounts every secret through the Secrets Store

@@ -97,16 +97,16 @@ python scripts/register_smart_client.py \
 
 # Bulk register connectathon clients
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json
+  --bulk --clients-file smile/module-config/connectathon-clients.json
 
 # Update existing clients with permissions
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json \
+  --bulk --clients-file smile/module-config/connectathon-clients.json \
   --update-existing
 
 # Dry run (preview only)
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json --dry-run
+  --bulk --clients-file smile/module-config/connectathon-clients.json --dry-run
 ```
 
 ## SMART User Management
@@ -126,11 +126,11 @@ python scripts/manage_smart_users.py \
 
 # Bulk create connectathon users
 python scripts/manage_smart_users.py \
-  --bulk --users-file module-config/connectathon-users.json
+  --bulk --users-file smile/module-config/connectathon-users.json
 
 # Dry run
 python scripts/manage_smart_users.py \
-  --bulk --users-file module-config/connectathon-users.json --dry-run
+  --bulk --users-file smile/module-config/connectathon-users.json --dry-run
 ```
 
 Permission presets: `read-only`, `read-write`, `superuser`.
@@ -142,12 +142,12 @@ See [SMART App Registration Guide](../docs/SMART-APP-REGISTRATION.md) for the fu
 ## SMART Auth Config Reconciliation
 
 `sync_smart_auth.py` diffs the canonical `smart_auth` config (including
-`module-config/smart-post-authorize.js`) against the live Admin JSON API and
+`smile/module-config/smart-post-authorize.js`) against the live Admin JSON API and
 can apply the differences. The node runs `PROPERTIES_UNLOCKED`
-(`module-config/values-sparkey.yaml`): module config is re-read from the
+(`smile/module-config/values-sparkey.yaml`): module config is re-read from the
 Helm-rendered ConfigMap on every boot, so anything this script applies is lost
 on the next pod restart. Use it to show drift or to try a change live; make the
-lasting change in `module-config/` in a PR; merging it is the deploy (Argo CD syncs
+lasting change in `smile/module-config/` in a PR; merging it is the deploy (Argo CD syncs
 the `smilecdr` Application). See
 [SMART Auth Configuration](../docs/smart-auth-config.md) for the drift model.
 
@@ -170,7 +170,7 @@ python scripts/sync_smart_auth.py --archive-app-gallery --apply
 Applying restarts `smart_auth` on the target node, briefly interrupting token
 issuance and OAuth logins there. Run it outside connectathon hours.
 
-The DEFAULT read-only consent service (`module-config/consent-default-readonly.js`)
+The DEFAULT read-only consent service (`smile/module-config/consent-default-readonly.js`)
 has been enforcing on `aucore` since 2026-08-19, so participant writes to
 `DEFAULT` are refused at request time. `register_smart_client.py` also refuses
 to register a write-capable backend client against `DEFAULT` unless
@@ -239,7 +239,7 @@ optional arguments:
                         Package source: config, packages-dir, or custom (default: config)
   --packages PACKAGES   Custom packages JSON (required if source=custom)
   --config-dir CONFIG_DIR
-                        Path to module-config directory (default: module-config)
+                        Path to the smile/module-config directory (default: smile/module-config)
   --dry-run             Show what would be done without making changes
   --force-reinstall     Force reinstall all packages even if already installed
 ```
@@ -313,7 +313,7 @@ cd /path/to/sparked-server-configuration
 
 # Or specify config directory explicitly
 python scripts/sync_packages.py \
-  --config-dir /path/to/module-config \
+  --config-dir /path/to/smile/module-config \
   --nodes aucore \
   --source config
 ```

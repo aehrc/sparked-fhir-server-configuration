@@ -23,7 +23,7 @@ Usage:
 
     # Bulk register from JSON file
     python register_smart_client.py \\
-        --bulk --clients-file module-config/connectathon-clients.json
+        --bulk --clients-file smile/module-config/connectathon-clients.json
 
     # Dry run
     python register_smart_client.py \\
@@ -36,7 +36,7 @@ Usage:
 
     # Update existing clients with grantedAuthorities and partition access
     python register_smart_client.py \\
-        --bulk --clients-file module-config/connectathon-clients.json \\
+        --bulk --clients-file smile/module-config/connectathon-clients.json \\
         --update-existing --dry-run
 
 Environment Variables:
@@ -282,7 +282,7 @@ def default_write_refusal(client_type: str, scopes: List[str], tenant: str) -> O
     under ADR 0001. Smile CDR's FHIR_ACCESS_PARTITION_NAME gates reads and writes
     together, so a client granted DEFAULT plus FHIR_ALL_WRITE can write the shared
     data. The DEFAULT read-only consent service (ADR 0001 point 6,
-    module-config/consent-default-readonly.js) has been enforcing on aucore since
+    smile/module-config/consent-default-readonly.js) has been enforcing on aucore since
     2026-08-19 and rejects those writes at request time; this check keeps such a
     grant from being created in the first place, so DEFAULT does not depend on
     the consent service alone.

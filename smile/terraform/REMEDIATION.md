@@ -8,7 +8,7 @@
 > `348bbf5`). The CI deploy it planned to re-enable was later disabled again
 > for the public repository, and Terraform is applied locally. That stack was
 > destroyed on 2026-08-27 (#89). For deploys, use
-> [`../docs/sparkey-deploy-runbook.md`](../docs/sparkey-deploy-runbook.md).
+> [`docs/sparkey-deploy-runbook.md`](../../docs/sparkey-deploy-runbook.md).
 
 Handoff runbook to get the Sparked Smile CDR terraform back to a clean, applyable,
 best-practice state, then apply to prod and re-enable CI deploy.

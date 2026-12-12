@@ -546,8 +546,8 @@ def main():
     parser.add_argument(
         '--config-dir',
         type=Path,
-        default=Path('module-config'),
-        help='Path to module-config directory'
+        default=Path('smile/module-config'),
+        help='Path to the smile/module-config directory'
     )
 
     parser.add_argument(

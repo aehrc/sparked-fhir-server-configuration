@@ -78,7 +78,7 @@ body:
 
         For technical users:
         - Changes to `simplified-multinode.yaml`
-        - Changes to `terraform/main.tf`
+        - Changes to `smile/terraform/main.tf`
         - Package additions/updates
         - Database schema changes
       placeholder: |

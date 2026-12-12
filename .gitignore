@@ -1,5 +1,4 @@
 builds/
-terraform/.terraform
 .DS_Store
 .terraform/
 .agent/
@@ -36,8 +35,10 @@ terminology-servers/atomio-ig-feeder
 
 # Terraform backend config. One per deployment; the key lives in these files
 # (not provider.tf) so an init cannot silently attach to the wrong state.
-terraform/backend.hcl
-terraform/backend-*.hcl
+# The pattern matches at any depth so a copy left at the pre-smile/ path
+# (terraform/) stays ignored too.
+**/terraform/backend.hcl
+**/terraform/backend-*.hcl
 
 # scripts/fetch-smile-tfvars.sh records, next to each input it fetches, the
 # Secrets Manager version id it came from, so push can refuse a stale base.

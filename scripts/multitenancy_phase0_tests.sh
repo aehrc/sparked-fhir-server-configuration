@@ -116,7 +116,7 @@ note "## T10: consent service, read-only DEFAULT (ADR 0001 point 6)"
 # shape where the consent service is what makes the difference.
 #
 # Expectations depend on the script's ENFORCE flag in
-# module-config/consent-default-readonly.js. Observe mode (how it ships) allows
+# smile/module-config/consent-default-readonly.js. Observe mode (how it ships) allows
 # the write and only logs; enforcing mode returns 403. Both are recorded below.
 T10a=$(curl -s --max-time 30 -u "ADMIN:$ADMIN_PASS" -H "Content-Type: application/json" -o /tmp/t10a.json -w "%{http_code}" -X POST "$ADMINJSON/user-management/$NODE/local_security" -d "{\"username\":\"$CONSENTUSER\",\"password\":\"$CONSENTUSER_PASS\",\"givenName\":\"MTConsent\",\"familyName\":\"Phase0\",\"authorities\":[{\"permission\":\"ROLE_FHIR_CLIENT\"},{\"permission\":\"FHIR_CAPABILITIES\"},{\"permission\":\"FHIR_ALL_READ\"},{\"permission\":\"FHIR_ALL_WRITE\"},{\"permission\":\"FHIR_TRANSACTION\"},{\"permission\":\"FHIR_ACCESS_PARTITION_NAME\",\"argument\":\"$PART_NAME,DEFAULT\"}]}")
 T10pid=$(jq -r '.pid // empty' /tmp/t10a.json 2>/dev/null)
