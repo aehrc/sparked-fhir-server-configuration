@@ -498,7 +498,7 @@
         "hl7.fhir.uv.ipa#1.1.0"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -509,7 +509,7 @@
         "hl7.fhir.au.core#2.0.0"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -519,7 +519,7 @@
         "hl7.fhir.uv.xver-r5.r4#0.1.0"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -532,7 +532,7 @@
         "hl7.fhir.uv.ips#2.0.1"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology.r4",
@@ -543,7 +543,7 @@
         "hl7.fhir.au.core#3.0.0-ballot1"
       ],
       "reason": "aucore seeds one hl7.terminology.r4, the newest a served IG declares (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev (remote_term_svc).",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.terminology",
@@ -553,7 +553,7 @@
         "hl7.fhir.uv.smart-app-launch#2.2.0"
       ],
       "reason": "Version-neutral id; its R4 package carries the same canonical URLs, and aucore seeds the R4 package only, with fetchDependencies off.",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     },
     {
       "package": "hl7.fhir.uv.smart-app-launch",
@@ -563,7 +563,7 @@
         "hl7.fhir.uv.ipa#1.1.0"
       ],
       "reason": "aucore seeds the newer SMART App Launch 2.2.0, which AU Core declares.",
-      "record": "https://github.com/aehrc/sparked-fhir-server-configuration/issues/171"
+      "record": "https://github.com/aehrc/sparked-server-configuration/issues/171"
     }
   ],
   "events": {

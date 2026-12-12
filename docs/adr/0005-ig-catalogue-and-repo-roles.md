@@ -1,7 +1,7 @@
 # ADR 0005: One IG catalogue; this repo declares, each system applies, sparked-status observes
 
-- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand.
-- **Technical scope**: this repository (to be renamed `aehrc/sparked-services`), `aehrc/sparked-status`, `aehrc/fhir-ig-feeder`, `aehrc/sparked-argo`, `aehrc/sparked-infrastructure`, `aehrc/sparked-renovate-config`; the `hl7au` test kit and Inferno platform repositories by proposal only.
+- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): the repository is named `aehrc/sparked-server-configuration`, not `aehrc/sparked-services`.
+- **Technical scope**: this repository (renamed `aehrc/sparked-server-configuration` on 12 Dec 2026), `aehrc/sparked-status`, `aehrc/fhir-ig-feeder`, `aehrc/sparked-argo`, `aehrc/sparked-infrastructure`, `aehrc/sparked-renovate-config`; the `hl7au` test kit and Inferno platform repositories by proposal only.
 
 ## Context
 
@@ -26,7 +26,7 @@ The front door has to stay public. Of the 24 IG Release requests since October 2
 
 ### Three jobs, three homes
 
-1. **Declare: this repository, renamed `aehrc/sparked-services`, public.** It holds the IG catalogue (below), the event manifests, the participant guides, the request forms, the rendered Confluence and Zulip text, and Smile's own configuration, moved under `smile/` (today's `module-config/`, `deploy/smilecdr/`, `terraform/` and `tfvars/`). It declares which versions tx.dev and Inferno should carry, but stores no credential for them and starts nothing in their repositories: they read the catalogue themselves.
+1. **Declare: this repository, renamed `aehrc/sparked-server-configuration`, public.** It holds the IG catalogue (below), the event manifests, the participant guides, the request forms, the rendered Confluence and Zulip text, and Smile's own configuration, moved under `smile/` (today's `module-config/`, `deploy/smilecdr/`, `terraform/` and `tfvars/`). It declares which versions tx.dev and Inferno should carry, but stores no credential for them and starts nothing in their repositories: they read the catalogue themselves.
 2. **Apply: each system's own home, pulling from the public catalogue.** Smile is applied from this repository by Argo CD, as today. tx.dev feed entries are written by `aehrc/fhir-ig-feeder` (private), which reads the catalogue over plain HTTPS and keeps the write credential it already holds. Ontoserver's configuration stays in `aehrc/sparked-argo`. The kits and the Inferno platform stay in their `hl7au` repositories.
 3. **Observe: `aehrc/sparked-status`.** It reads the catalogue without a credential and compares it with what each target serves (its `ig-versions` check already reads every target). It replaces `data/ig-releases.toml` with the catalogue's planned-release fields. Its per-IG check settings (the profile it reads, `kit_gem`, `inferno_suite_prefix`) and `data/expected-suites.toml` (suite ids and kit gem versions, which come from the Inferno platform, not from the catalogue) stay where they are. It gains no write credential for any service it checks.
 
@@ -81,12 +81,14 @@ The renderer that already turns the event manifest into the participant guide al
 
 ### Rename
 
-The repository becomes `aehrc/sparked-services`. GitHub redirects the old web and git URLs (**unverified** for this repository until done), but an OIDC trust matches the repository name exactly, and an Argo CD project matches source URLs exactly. Everything that names the repository changes in one coordinated set of PRs, outside an event freeze:
+The repository became `aehrc/sparked-server-configuration` on 12 Dec 2026 (see [Amendment](#amendment-12-dec-2026); this section first named `aehrc/sparked-services`). GitHub redirects the old web and git URLs (checked 12 Dec 2026: the web URL answers 301 and `git ls-remote` on the old URL reaches the repository), but an OIDC trust matches the token's subject exactly, and an Argo CD project matches source URLs exactly. Everything that names the repository changes in one coordinated set of PRs, outside an event freeze:
 
-- `aehrc/sparked-infrastructure` `sparkey-eks/iam.tf` (`github_repository = "aehrc/sparked-fhir-server-configuration"`): the role this repository's test data workflows assume. A stale trust breaks Load, Clear and Manage Test Data. Applied first, trusting both names until the rename is done.
+- `aehrc/sparked-infrastructure` `sparkey-eks/iam.tf` (`github_repository = "aehrc/sparked-fhir-server-configuration"`): the role this repository's test data workflows assume. A stale trust breaks Load, Clear and Manage Test Data. It was changed first to trust the old name and both forms of the planned `sparked-services` name, so it still has to trust the subject the renamed repository presents (Amendment) before those workflows can assume the role.
 - `aehrc/sparked-argo`: `projects/proj-sparked.yaml` `sourceRepos` (both names during the change, or the `smilecdr` Application is refused), `apps/smilecdr.yaml` `repoURL` and `valueFiles`, the parked `apps/fhir-ig-feeders.yaml`, and `scripts/check-smilecdr-pairing.py` (a raw URL to `main/terraform/main.tf`, which the `smile/` move also changes).
 - `aehrc/sparked-renovate-config` `renovate-global.json5` `repositories`.
-- This repository: the participant guide and its Confluence links, the README and docs.
+- This repository: the participant guide and its Confluence links, the README and docs. Done on 12 Dec 2026 for the README, docs, request forms, workflows, scripts, catalogue and schemas, except the records of past work (the December 2026 event manifest and the guide and checklist rendered from it, ADRs 0002 and 0003, completed plans and runbooks), which keep the old URLs that GitHub redirects. AWS resources named or tagged with the old name (the IAM role `github-actions-sparked-fhir-server-configuration-ecr`, the `Repository` tag in `terraform/main.tf`, the Secrets Manager inputs in `docs/smile-deploy-inputs.md`) keep it: they are real resource names and tags.
+
+The move to `smile/` (Consequences) is still to come.
 
 ## Consequences
 
@@ -120,3 +122,11 @@ The repository becomes `aehrc/sparked-services`. GitHub redirects the old web an
 - HL7 AU giving Sparked a Confluence service account that its WAF admits, which makes a CI sync of the Sparked page reasonable.
 - The `hl7au` maintainers declining the kit pull, which leaves Phase 3's kit part manual.
 - Release volume rising well beyond a few a month, which would justify more than PR generation.
+
+## Amendment, 12 Dec 2026
+
+The repository was renamed to `aehrc/sparked-server-configuration` on 12 Dec 2026, not to the planned `aehrc/sparked-services`. The new name keeps continuity with the old one, and it signals that a merge here is a configuration change: it changes what tx.dev serves and rolls `aucore`. Requesters reach the forms through links, not by the repository's name, so the name need not describe the requests.
+
+Since the rename, the repository's GitHub Actions OIDC token carries the immutable subject `repo:aehrc@3783873/sparked-server-configuration@1080851854` (3783873 is the `aehrc` organisation id, 1080851854 the repository id). A trust that matches the old name, or either form of `sparked-services`, does not match it.
+
+Everything else in this decision stands.

@@ -202,7 +202,7 @@ Patient in token:  baratz-toni
 
 Need another redirect URI? Ask in the Sparked FHIR Server topic on Zulip
 (#australia), or open a SMART App Client Registration issue:
-https://github.com/aehrc/sparked-fhir-server-configuration/issues/new/choose
+https://github.com/aehrc/sparked-server-configuration/issues/new/choose
 ```
 
 ## Important Notes

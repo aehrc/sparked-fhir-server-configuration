@@ -13,7 +13,7 @@ body:
         (IG Release, Configuration Change, Operational Request, Terminology Content Change, or
         SMART App Registration).
 
-        **Not sure which to use?** Browse the [Service Catalogue](https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/SERVICE-CATALOGUE.md).
+        **Not sure which to use?** Browse the [Service Catalogue](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/SERVICE-CATALOGUE.md).
 
   - type: dropdown
     id: category

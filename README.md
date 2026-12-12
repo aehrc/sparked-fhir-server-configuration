@@ -38,12 +38,12 @@ goes through **General / Bug / Question**.
 
 | Offering | What it's for | Automation | Target SLA | Raise request |
 |----------|---------------|------------|------------|---------------|
-| **IG Release** | Add, update, or roll back a FHIR Implementation Guide | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=01-ig-release-request.yml) |
-| **Configuration Change** | Change Smile CDR modules, endpoints, security, or settings | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=02-configuration-change.yml) |
-| **Operational Request** | Load test data, expunge, refresh, restart, backup/restore | Semi-automated | Hours to days | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=03-operational-request.yml) |
-| **Terminology Content Change** | Add/remove/modify IG packages on tx.dev / tx.hl7 | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=04-tx-content-change.yml) |
-| **SMART App / OIDC Registration** | Register a SMART on FHIR or backend OIDC client | Semi-automated | 1 to 3 business days | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=05-smart-app-registration.yml) |
-| **General / Bug / Question** | Anything not covered above, including rollback | Manual (triage) | Best-effort | [Raise request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=06-general-request.yml) |
+| **IG Release** | Add, update, or roll back a FHIR Implementation Guide | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
+| **Configuration Change** | Change Smile CDR modules, endpoints, security, or settings | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=02-configuration-change.yml) |
+| **Operational Request** | Load test data, expunge, refresh, restart, backup/restore | Semi-automated | Hours to days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=03-operational-request.yml) |
+| **Terminology Content Change** | Add/remove/modify IG packages on tx.dev / tx.hl7 | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=04-tx-content-change.yml) |
+| **SMART App / OIDC Registration** | Register a SMART on FHIR or backend OIDC client | Semi-automated | 1 to 3 business days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=05-smart-app-registration.yml) |
+| **General / Bug / Question** | Anything not covered above, including rollback | Manual (triage) | Best-effort | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=06-general-request.yml) |
 
 For per-offering detail, the request lifecycle, the label legend, and what happens after you
 submit, see **[docs/SERVICE-CATALOGUE.md](docs/SERVICE-CATALOGUE.md)**.
@@ -60,7 +60,7 @@ offering in the [Service Catalogue](#service-catalogue) above.
 2. Select operation: `clear-and-load-aucore`, `clear-and-load-ereq`, `clear-and-load-aucore-and-ereq`, or `clear-and-expunge`
 3. Optionally enable dry run to preview changes first
 
-**Via issue request:** raise an [Operational Request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=03-operational-request.yml), then an admin approves it (`approved` label) and the data loads automatically.
+**Via issue request:** raise an [Operational Request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=03-operational-request.yml), then an admin approves it (`approved` label) and the data loads automatically.
 
 Test data management is powered by the [`sparked-test-data-loader`](https://github.com/aehrc/sparked-test-data-loader) Go tool.
 
@@ -113,7 +113,7 @@ The server currently hosts (see [module-config/packages/](module-config/packages
 ## Repository Structure
 
 ```
-sparked-fhir-server-configuration/
+sparked-server-configuration/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/          # Service catalogue request forms
 │   │   ├── config.yml                     # Chooser config (blank issues disabled)
@@ -185,8 +185,8 @@ label legend, see **[docs/SERVICE-CATALOGUE.md](docs/SERVICE-CATALOGUE.md)** and
 
 ```bash
 # Clone repository
-git clone https://github.com/aehrc/sparked-fhir-server-configuration.git
-cd sparked-fhir-server-configuration
+git clone https://github.com/aehrc/sparked-server-configuration.git
+cd sparked-server-configuration
 
 # Install Python dependencies
 pip install -r scripts/requirements.txt
@@ -413,7 +413,7 @@ The following GitHub configuration is required for CI/CD workflows:
 
 ## Support
 
-- **Questions, bugs, feature requests:** raise a [General / Bug / Question](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=06-general-request.yml) and pick the matching category (blank issues are disabled)
+- **Questions, bugs, feature requests:** raise a [General / Bug / Question](https://github.com/aehrc/sparked-server-configuration/issues/new?template=06-general-request.yml) and pick the matching category (blank issues are disabled)
 - **Any other change:** use the [Service Catalogue](#service-catalogue)
 - **Questions in chat:** ask in team Zulip
 - **Workflow Help:** Check [WORKFLOWS.md](docs/WORKFLOWS.md)

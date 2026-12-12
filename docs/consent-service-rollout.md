@@ -9,7 +9,7 @@ tenant principal that needs an authenticated `DEFAULT` read has to be granted
 supplies the missing half by rejecting writes whose request partition is
 `DEFAULT`.
 
-The decision was taken in [#82](https://github.com/aehrc/sparked-fhir-server-configuration/pull/82).
+The decision was taken in [#82](https://github.com/aehrc/sparked-server-configuration/pull/82).
 This document covers shipping it.
 
 ## Why this is not just "deploy the script that was already there"
@@ -609,5 +609,5 @@ check whenever a new operation is enabled on `aucore`.
 is now granted alongside write by `register_smart_client.py`, but
 `manage_smart_users.py` still has no delete authority at all, so read-write
 *users* cannot delete anything. That is a separate gap, tracked in
-[#95](https://github.com/aehrc/sparked-fhir-server-configuration/issues/95)'s
+[#95](https://github.com/aehrc/sparked-server-configuration/issues/95)'s
 follow-up discussion, and enforcing this consent service does not change it.

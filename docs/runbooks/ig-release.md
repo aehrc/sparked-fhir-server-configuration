@@ -6,7 +6,7 @@ platform (staging and production), and the test data on the server.
 
 | | |
 |---|---|
-| **Track each release in** | one [IG Release Tracking issue](../../.github/ISSUE_TEMPLATE/07-ig-release-tracking.md) per IG version ([open one](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)) |
+| **Track each release in** | one [IG Release Tracking issue](../../.github/ISSUE_TEMPLATE/07-ig-release-tracking.md) per IG version ([open one](https://github.com/aehrc/sparked-server-configuration/issues/new?template=07-ig-release-tracking.md)) |
 | **Last verified** | 2026-11-26, against `main` of this repo, the default branches of `hl7au/au-fhir-inferno`, `au-fhir-core-inferno` and `au-ps-inferno`, `main` of `aehrc/sparked-argo` (private), the `sparkey` cluster (read-only) and the live services named below. First written and checked on 2026-09-25 to 29; every command marked "verified" was re-run on 2026-11-26 unless it gives another date. Anything not verified is marked **(unverified)** inline. |
 | **Typical elapsed time** | 10 to 12 days from publication to production Inferno for the last two AU Core cycles; the Smile server alone took 1 and 7 days in those cycles, and 18 days for AU Core 2.0.0 (see [History](#history)). |
 
@@ -284,7 +284,7 @@ staging package or a branch build, and an older version added on purpose.
   re-saves the `unversioned_default` version ([ADR 0006](../adr/0006-unversioned-defaults-on-aucore.md)).
   A package whose canonical URLs overlap another package's (xver-r5.r4 and HL7 Terminology)
   is `STORE_ONLY`. Merging the PR opens one
-  [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)
+  [IG Release Tracking](https://github.com/aehrc/sparked-server-configuration/issues/new?template=07-ig-release-tracking.md)
   issue per added version, with the targets filled in from the entry. The same PR carries the
   rendered Smile seed ([step 2.2](#step-2-2)); open the tracking issue by hand only for a
   version the catalogue does not hold. To see the dependency list
@@ -432,7 +432,7 @@ what that guide leaves implicit.
 #### 2.1 The IG Release request, when one comes in
 
 - **Who:** requester; the release lead turns it into the catalogue change.
-- **Where:** [Implementation Guide Release Request](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=01-ig-release-request.yml)
+- **Where:** [Implementation Guide Release Request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml)
   (`01-ig-release-request.yml`).
 - **Do:** nothing is required here for a version the release lead adds in step 0.2. When
   someone outside the team asks for a version through the form, link the request from the

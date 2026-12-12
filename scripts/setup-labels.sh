@@ -4,7 +4,7 @@
 
 set -e
 
-echo "Creating GitHub labels for sparked-fhir-server-configuration..."
+echo "Creating GitHub labels for sparked-server-configuration..."
 
 # Request Types
 gh label create "ig-release" --color "0366d6" --description "Implementation Guide release request" --force

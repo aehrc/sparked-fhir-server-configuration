@@ -81,7 +81,7 @@ jobs:
             const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
             const prNumber = context.payload.pull_request.number;
             const prTitle = context.payload.pull_request.title;
-            const runbook = 'https://github.com/aehrc/sparked-fhir-server-configuration/blob/main/docs/runbooks/ig-release.md';
+            const runbook = 'https://github.com/aehrc/sparked-server-configuration/blob/main/docs/runbooks/ig-release.md';
 
             const smileSection = `### The merge deploys it
             Argo CD syncs the Smile workload (the \`smilecdr\` Application) from \`main\` on its own, so nobody needs to run anything:

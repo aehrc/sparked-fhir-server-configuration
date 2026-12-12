@@ -303,7 +303,7 @@ dependency_overrides:
       aucore seeds one hl7.terminology.r4, the newest a served IG declares
       (7.5.0, in place of 7.3.0 since #148); code validation goes to tx.dev
       (remote_term_svc).
-    record: &rule-record https://github.com/aehrc/sparked-fhir-server-configuration/issues/171
+    record: &rule-record https://github.com/aehrc/sparked-server-configuration/issues/171
   - package: hl7.terminology.r4
     version: 7.0.1
     served_by: hl7.terminology.r4#7.5.0
