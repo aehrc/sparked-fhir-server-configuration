@@ -97,8 +97,8 @@ jobs:
           git config user.email "$BOT_EMAIL"
 
           # The open PR from this repository's branch, not a fork's branch of the same name.
-          pr=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+          # The REST filter takes owner:branch, so fork PRs cannot crowd it out.
+          pr=$(gh api "repos/$GH_REPO/pulls?head=${GH_REPO%%/*}:$BRANCH&state=open" --jq '.[0].number // empty')
 
           if [ -n "$pr" ]; then
             git fetch --quiet origin "$BRANCH"
@@ -120,7 +120,12 @@ jobs:
           git add igs.yaml igs.json
           git commit --quiet -m "$TITLE" \
             -m "Found on packages.fhir.org by the IG version watcher (scripts/ig_watch.py). The targets follow each package's newest entry or its watch.targets; the person merging decides them and the unversioned default."
-          git push --force origin "$BRANCH"
+          if [ -n "$pr" ]; then
+            # Only over the commit checked above: a push made since then is kept.
+            git push --force-with-lease="$BRANCH:$(git rev-parse FETCH_HEAD)" origin "$BRANCH"
+          else
+            git push --force origin "$BRANCH"
+          fi
 
           if [ -n "$pr" ]; then
             gh pr edit "$pr" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"

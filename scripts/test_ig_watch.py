@@ -183,6 +183,10 @@ class VersionOrderTests(unittest.TestCase):
         self.assertEqual(proposed(["2.0.0", "3.0.0-ballot1", "3.0.0-preview1"], published),
                          ["3.0.0-ballot2", "3.0.0-draft2"])
 
+    def test_a_planned_release_does_not_hide_its_new_pre_release(self):
+        self.assertEqual(proposed(["2.0.0", "3.0.0-preview1"], ["2.0.0", "3.0.0-preview1", "3.0.0-preview2"],
+                                  planned="3.0.0"), ["3.0.0-preview2"])
+
     def test_a_pre_release_of_a_catalogued_release_is_not_proposed(self):
         self.assertEqual(proposed(["3.0.0-preview1", "3.0.0"], ["3.0.0-preview1", "3.0.0", "3.0.0-preview2",
                                                                  "3.0.1-draft"]), ["3.0.1-draft"])

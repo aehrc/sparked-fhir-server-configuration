@@ -81,7 +81,7 @@ def release(version: str) -> tuple[int, int, int]:
     AU pre-release labels are not in publication order under SemVer
     precedence (ballot < draft < preview as strings, but AU Core 2.0.0 went
     draft, ballot, preview), so no order between two labels is assumed."""
-    m = VERSION_RE.match(version)
+    m = VERSION_RE.fullmatch(version)
     if not m:
         raise WatchError(f"{version} is not a package version")
     return int(m[1]), int(m[2]), int(m[3])
@@ -178,7 +178,7 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
             out.unwatched.append(package)
             continue
         try:
-            published = {v for v in c.registry_versions(package, fetch) if VERSION_RE.match(v)}
+            published = {v for v in c.registry_versions(package, fetch) if VERSION_RE.fullmatch(v)}
         except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
             log(f"skip: {package}: packages.fhir.org could not be read ({err})")
             out.skipped[package] = str(err)
@@ -200,7 +200,9 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
         # only entry is planned and unpublished takes that entry's release.
         known = [e for e in held if "planned" not in e or e["version"] in published]
         floor = max(release(e["version"]) for e in known or held)
-        releases = {release(v) for v in catalogued if not is_prerelease(v)}
+        # Only a published release hides its prereleases: a planned 3.0.0 must
+        # not hide a 3.0.0-preview2 that arrives before it.
+        releases = {release(e["version"]) for e in known if not is_prerelease(e["version"])}
         after = newest([e for e in held if "retired" not in e] or held)
         targets = settings.get("targets") or after["targets"]
         for version in sorted(published - catalogued, key=listing_key):
