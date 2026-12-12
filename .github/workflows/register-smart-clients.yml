@@ -142,7 +142,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
 
       - name: Install dependencies
-        run: uv pip install -r scripts/requirements.txt
+        run: uv pip install --require-hashes -r scripts/requirements.lock
 
       - name: Register clients
         shell: bash
@@ -229,7 +229,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
 
       - name: Install dependencies
-        run: uv pip install -r scripts/requirements.txt
+        run: uv pip install --require-hashes -r scripts/requirements.lock
 
       - name: Register client
         shell: bash
@@ -291,7 +291,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
 
       - name: Install dependencies
-        run: uv pip install -r scripts/requirements.txt
+        run: uv pip install --require-hashes -r scripts/requirements.lock
 
       - name: Register client
         id: register
