@@ -1,6 +1,6 @@
 # ADR 0005: One IG catalogue; this repo declares, each system applies, sparked-status observes
 
-- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): the repository is named `aehrc/sparked-server-configuration`, not `aehrc/sparked-services`. **Amended again 12 Dec 2026** (see [legacy tx-dev versions](#amendment-12-dec-2026-legacy-tx-dev-versions)): 29 versions tx.dev serves are marked `not_in_feed`, not backfilled.
+- **Status**: Accepted. Decided by Kyle Pettigrew on 12 Dec 2026, after the December 2026 connectathon's IG loads were done by hand. **Amended 12 Dec 2026** (see [Amendment](#amendment-12-dec-2026)): the repository is named `aehrc/sparked-server-configuration`, not `aehrc/sparked-services`. **Amended again 12 Dec 2026** (see [legacy tx-dev versions](#amendment-12-dec-2026-legacy-tx-dev-versions)): 29 versions tx.dev serves are marked `not_in_feed`, not backfilled. **Amended a third time 12 Dec 2026** (see [versions from mutable hosts](#amendment-12-dec-2026-versions-from-mutable-hosts)): every entry pins its package's sha256, and a branch build's package is committed to this repository.
 - **Technical scope**: this repository (renamed `aehrc/sparked-server-configuration` on 12 Dec 2026), `aehrc/sparked-status`, `aehrc/fhir-ig-feeder`, `aehrc/sparked-argo`, `aehrc/sparked-infrastructure`, `aehrc/sparked-renovate-config`; the `hl7au` test kit and Inferno platform repositories by proposal only.
 
 ## Context
@@ -143,5 +143,24 @@ Decided by Kyle Pettigrew on 12 Dec 2026: mark them as legacy, do not backfill t
 - **CI keeps the field honest.** `scripts/ig_catalogue.py` accepts only targets fed from a feed (today `tx-dev`), each also one of the entry's `targets`.
 
 The consequence: these 29 versions are not rebuildable from the feeds. They live only in tx.dev's Ontoserver database, so an Ontoserver rebuilt from the feeds (a fresh database, or a replacement server syndicating the same feeds) would lack them. Restoring them would mean backfilling the feed after all, or loading them by hand. A version that should leave tx.dev is retired as any other; dropping `not_in_feed` instead makes the next pull add it to the feed.
+
+Everything else in this decision stands.
+
+## Amendment, 12 Dec 2026: versions from mutable hosts
+
+A source is mutable when its host can change or remove the bytes behind a URL. A branch build on `build.fhir.org` is: the auto-builder replaces it on every push and removes it with the branch, branches of one repository share a version label, and the response carries no content identity. A version from such a source would otherwise reach each target as whatever the URL served when that target read it.
+
+Decided by Kyle Pettigrew on 12 Dec 2026:
+
+- **Pin and vendor.** Form 01 reads a branch build's package once, records its `sha256` on the entry and commits the file as `ig-packages/<package>-<version>.tgz` (`vendored_file`) in the catalogue PR. `source` stays as provenance; no target reads it. Redistributing pre-publication HL7 AU packages from this public repository is accepted. A vendored package is at most 20 MiB.
+- **Branch builds** are accepted only as `https://build.fhir.org/ig/hl7au/<repo>/branches/<branch>/package.tgz`, read without a redirect off that host, and target `smile` only: never `tx-dev`, whose feed takes published packages.
+- **staging.hl7.org.au is refused.** It serves plain http only. A requester gives the https copy on hl7.org.au or packages.fhir.org.
+- **Smile reads a vendored package through its customerlib bucket**, as it reads the generator jars: `smile/terraform/ig-packages.tf` uploads the committed file, aucore's `copyFiles` fetches it, and the seed installs it with a `file:` packageUrl. `scripts/smile_seed.py` renders all three from the catalogue, and its `--check` fails when they disagree with it. The upload is a local `terraform apply` from the PR branch before the merge, because the merge rolls aucore and a pod whose object is missing does not start.
+- **`sha256` on every entry**, but a planned version not published yet: of the committed file when vendored, else of the package at its source. The existing entries were pinned once by `scripts/backfill_sha256.py`, from the bytes it downloaded (checked against the SHA-1 packages.fhir.org lists where it lists one). The watcher pins each version it adds, and a planned one once it is published. `scripts/ig_catalogue.py --check` holds every vendored file to its pin and refuses an `ig-packages/` file no entry names; `--check-deps` refuses a download from an entry's own source that does not match it.
+- **A release that supersedes a vendored build** with the same bytes is proposed by the watcher as a move to the registry, deleting the file; with other bytes it is reported and left to a person.
+
+AU PS 1.1.0-draft, which Smile already installed from a copy placed in S3 by hand (#158), is the first vendored entry: the registry's bytes match that copy's recorded sha256, so its seed, `copyFiles` and packageUrl stay as they were, and the S3 object becomes a Terraform resource.
+
+The feeder (`aehrc/fhir-ig-feeder`) reads `sha256` and `vendored_file` from `igs.json` in a change of its own. Until then it reads each `tx-dev` entry from its source as before, without checking the pin. The one vendored `tx-dev` entry, AU PS 1.1.0-draft, has no source but the registry, which serves the pinned bytes; a branch build cannot target `tx-dev`.
 
 Everything else in this decision stands.

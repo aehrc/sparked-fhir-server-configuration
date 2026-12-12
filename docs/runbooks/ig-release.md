@@ -240,10 +240,17 @@ which starts no CI. Closing it declines nothing; to decline a version, add it to
 change what is proposed). For what the watcher cannot see (a package on hl7.org.au but not
 on packages.fhir.org, an older version added on purpose, a package new to the catalogue) a
 requester, or the release lead, raises the IG Release request form instead, and its
-automation opens the same kind of catalogue PR ([step 2.1](#step-2-1)). Steps 0.1 and 0.2
-below are the same change by hand, and the only way for a package from any other site (a
-staging or branch build): the form accepts a source on packages.fhir.org,
-packages2.fhir.org or hl7.org.au only, the hosts aehrc/fhir-ig-feeder downloads from.
+automation opens the same kind of catalogue PR ([step 2.1](#step-2-1)). The form accepts a
+source on packages.fhir.org, packages2.fhir.org or hl7.org.au (the hosts
+aehrc/fhir-ig-feeder downloads from), and a branch build of an `hl7au` IG,
+`https://build.fhir.org/ig/hl7au/<repo>/branches/<branch>/package.tgz`, for `smile` only.
+It pins every package it reads by `sha256`, and commits a branch build's package as
+`ig-packages/<package>-<version>.tgz`, which every target reads in place of the URL (ADR
+0005, third amendment). Before merging a PR that vendors a package for `smile`, apply
+`smile/terraform` from its branch: it uploads the package to the customerlib bucket that
+aucore's `copyFiles` fetches it from, and the merge rolls aucore. staging.hl7.org.au is
+refused (plain http only); use the https copy on hl7.org.au. Steps 0.1 and 0.2 below are
+the same change by hand, and the only way for a package from any other site.
 
 <a id="step-0-1"></a>
 #### 0.1 Notice the publication
