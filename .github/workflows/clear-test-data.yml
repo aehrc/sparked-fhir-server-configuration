@@ -231,20 +231,20 @@ jobs:
           fi
 
       - name: Configure aws credentials
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.ECR_PULL_ROLE_ARN }}
           aws-region: ap-southeast-2
 
       - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Pull loader image
         run: docker pull -q "$LOADER_IMAGE"
 
       - name: Comment on issue - Starting
         if: steps.inputs.outputs.has_issue == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.inputs.outputs.issue_number }}
           DELETE_MODE: ${{ steps.inputs.outputs.delete_mode }}
@@ -404,7 +404,7 @@ jobs:
 
       - name: Post results to issue - Success
         if: always() && steps.inputs.outputs.has_issue == 'true' && steps.clear.outputs.status == 'success'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.inputs.outputs.issue_number }}
           DRY_RUN: ${{ steps.inputs.outputs.dry_run }}
@@ -461,7 +461,7 @@ jobs:
 
       - name: Post results to issue - Failure
         if: always() && steps.inputs.outputs.has_issue == 'true' && steps.clear.outputs.status == 'failure'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.inputs.outputs.issue_number }}
           SUMMARY: ${{ steps.clear.outputs.summary }}

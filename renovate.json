@@ -1,8 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>aehrc/sparked-renovate-config"
+    "github>aehrc/sparked-renovate-config",
+    "helpers:pinGitHubActionDigests"
   ],
+  "pip-compile": {
+    "description": "scripts/requirements.lock is the hash-locked install set for the register-smart-client job on the self-hosted admin runner, compiled from scripts/requirements.txt by the uv pip compile command in its header. Renovate reruns that command for each update, so the hashes stay in step with the pins.",
+    "managerFilePatterns": [
+      "/^scripts/requirements\\.lock$/"
+    ]
+  },
   "packageRules": [
     {
       "description": "The Smile CDR sdh-deps module is pinned at v9.0.2 on purpose: the 9.1 and 9.2 module releases break plan for multi-node copyFiles, and aehrc/sparked-argo scripts/check-smilecdr-pairing.py fails any Smile chart version there that differs from this pin. A bump is a deliberate change across both repositories (docs/design/smile-to-argo.md), never a Renovate pull request.",

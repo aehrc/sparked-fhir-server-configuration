@@ -41,7 +41,7 @@ jobs:
     steps:
       - name: Check author permission
         id: check
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             let role = 'none';
@@ -70,7 +70,7 @@ jobs:
     if: github.event_name == 'issues' && github.event.action == 'opened'
     steps:
       - name: Auto-label priority and post welcome
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const issue = context.payload.issue;
@@ -197,14 +197,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install dependencies
         run: pip install -r scripts/requirements.txt
 
       - name: Parse issue details
         id: parse
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
@@ -362,7 +362,7 @@ jobs:
 
       - name: Generate preview comment
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.parse.outputs.issue_number }}
           VALIDATION_PASSED: ${{ steps.validate.outputs.validation_passed }}
@@ -524,14 +524,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install dependencies
         run: pip install -r scripts/requirements.txt
 
       - name: Parse issue details
         id: parse
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
@@ -726,7 +726,7 @@ jobs:
 
       - name: Generate preview comment
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.parse.outputs.issue_number }}
           VALIDATION_PASSED: ${{ steps.validate.outputs.validation_passed }}

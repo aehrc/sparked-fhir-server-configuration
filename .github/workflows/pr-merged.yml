@@ -25,7 +25,7 @@ jobs:
     steps:
       - name: Extract issue number from PR body
         id: extract
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const prBody = context.payload.pull_request.body || '';
@@ -44,7 +44,7 @@ jobs:
       - name: Classify the merged change
         id: classify
         if: steps.extract.outputs.issue_number
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -72,7 +72,7 @@ jobs:
       # roll, because a GitHub-hosted runner cannot see the cluster.
       - name: Post deployment notice
         if: steps.extract.outputs.issue_number
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.extract.outputs.issue_number }}
           KIND: ${{ steps.classify.outputs.kind }}
@@ -148,7 +148,7 @@ jobs:
 
       - name: Handle failure
         if: failure() && steps.extract.outputs.issue_number
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.extract.outputs.issue_number }}
           KIND: ${{ steps.classify.outputs.kind }}
