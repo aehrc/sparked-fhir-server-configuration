@@ -63,7 +63,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           APPLY: ${{ inputs.apply }}
           # A curator on aucore DEFAULT; the read-only consent service refuses
-          # writes from anyone else. Only used for the re-save patches.
+          # writes from anyone else. Used for the re-save patches and the package
+          # install call that clears the validator cache after them.
           SMILECDR_AUTH_BASIC: ${{ secrets.CSIRO_FHIR_AUTH_64 }}
         run: |
           case "$EVENT" in

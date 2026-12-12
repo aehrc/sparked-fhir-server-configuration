@@ -41,6 +41,10 @@ class FakeHapi(r.Http):
         self.store: dict[tuple[str, str], dict] = {}
         self.clock = 0
         self.writes = 0
+        self.cleared: list[tuple[str, str]] = []
+
+    def clear_validation_cache(self, name, version):
+        self.cleared.append((name, version))
 
     def add(self, res: dict) -> str:
         rid = str(len(self.store) + 1)
@@ -288,6 +292,30 @@ class RestoreTests(unittest.TestCase):
         code, out = self.go(s, apply=True)
         self.assertEqual(code, 1)
         self.assertIn("KeyError", out)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
+    def test_the_validator_cache_is_cleared_once_after_a_resave(self):
+        s = self.server()
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(s.cleared, [("p.core", "3.0.0")])
+        self.assertIn("validator cache cleared", out)
+
+    def test_the_cache_is_left_alone_when_nothing_was_resaved(self):
+        s = self.server(order=("old", "new"))
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(s.cleared, [])
+
+    def test_a_failed_cache_clear_fails_the_run(self):
+        s = self.server()
+
+        def refuse(name, version):
+            raise RuntimeError("PUT /write/install/by-spec: HTTP 403")
+        s.clear_validation_cache = refuse
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("could not clear the validator cache", out)
         self.assertEqual(self.newest(s, "patient"), "3.0.0")
 
     def test_a_failed_read_fails_the_run_without_a_traceback(self):
