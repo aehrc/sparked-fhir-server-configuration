@@ -230,6 +230,18 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(json.loads(self.ws.rendered.read_text())["entries"], self.ws.data()["entries"])
         self.assertIn("Add AU Core 3.0.0 to the IG catalogue", result.title)
 
+    def test_a_label_published_after_a_newer_one_is_listed_in_version_order(self):
+        # 3.0.0-ballot2 and 3.0.0-draft2 arrive after 3.0.0-preview1: each goes
+        # where igs.yaml's version order puts it, not after the preview.
+        result = self.ws.run(registry(hl7_fhir_au_core={"3.0.0-ballot2": {}, "3.0.0-draft2": {}}))
+        self.assertTrue(result.changed)
+        versions = [e["version"] for e in self.ws.data()["entries"] if e["package"] == "hl7.fhir.au.core"]
+        self.assertEqual(versions, ["2.0.0", "3.0.0-draft2", "3.0.0-ballot2", "3.0.0-preview1"])
+        self.assertIn("  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [tx-dev]}\n"
+                      "  - {package: hl7.fhir.au.core, version: 3.0.0-draft2, targets: [smile, tx-dev, inferno-dev, "
+                      "inferno]}\n", self.ws.catalogue.read_text(encoding="utf-8"))
+        self.assertEqual(c.version_order_problems(self.ws.data()["entries"]), [])
+
     def test_older_versions_the_catalogue_lacks_are_not_backfilled(self):
         result = self.ws.run(registry(hl7_fhir_au_core={"1.0.0": {}, "2.1.0-draft": {}, "2.0.0-preview": {}},
                                       hl7_fhir_au_base={"5.0.0": {}}))
