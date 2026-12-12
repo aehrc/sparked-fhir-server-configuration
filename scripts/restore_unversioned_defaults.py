@@ -107,17 +107,20 @@ class Http:
         h.update(headers or {})
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
-        for attempt in range(ATTEMPTS):
+        # A write is not retried: if it landed but the answer was lost, a retry
+        # fails its versionId test. The next round re-reads and carries on.
+        attempts = ATTEMPTS if method == "GET" else 1
+        for attempt in range(attempts):
             try:
                 with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https base)
                     raw = resp.read()
                 return json.loads(raw) if raw else {}
             except urllib.error.HTTPError as e:
-                if e.code < 500 or attempt == ATTEMPTS - 1:
+                if e.code < 500 or attempt == attempts - 1:
                     detail = e.read()[:500].decode(errors="replace")
                     raise RuntimeError(f"{method} {path}: HTTP {e.code} {detail}") from None
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-                if attempt == ATTEMPTS - 1:
+                if attempt == attempts - 1:
                     raise RuntimeError(f"{method} {path}: {e}") from None
             time.sleep(3 * (attempt + 1))
         raise AssertionError("unreachable")
@@ -222,8 +225,8 @@ def check(http: Http, items: list[Canonical]) -> list[Finding]:
     def one(c: Canonical) -> Finding:
         try:
             return check_one(http, c)
-        except RuntimeError as e:
-            return Finding(c, "error", newest=str(e))
+        except Exception as e:  # noqa: BLE001 (one unreadable resource must not stop the run)
+            return Finding(c, "error", newest=f"{type(e).__name__}: {e}")
     with ThreadPoolExecutor(WORKERS) as pool:
         return list(pool.map(one, items))
 
@@ -357,8 +360,8 @@ def try_resave(http: Http, f: Finding) -> str | None:
     try:
         resave(http, f.canonical.type, f.target_id)
         return None
-    except RuntimeError as e:
-        return f"{f.canonical.label()}: {e}"
+    except Exception as e:  # noqa: BLE001 (report it and carry on with the rest)
+        return f"{f.canonical.label()}: {type(e).__name__}: {e}"
 
 
 def main(argv: list[str] | None = None) -> int:

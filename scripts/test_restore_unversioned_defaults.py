@@ -275,6 +275,21 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(self.newest(s, "patient"), "3.0.0")
         self.assertNotIn("tag", s.store[("StructureDefinition", rid)]["meta"])
 
+    def test_an_unexpected_error_is_reported_not_raised(self):
+        s = self.server()
+        real = s.read
+
+        def broken(rtype, rid):
+            body = real(rtype, rid)
+            if body.get("name") == "condition":
+                del body["meta"]["versionId"]
+            return body
+        s.read = broken
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("KeyError", out)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
     def test_a_failed_read_fails_the_run_without_a_traceback(self):
         s = self.server(order=("old", "new"))
         real = s.search
