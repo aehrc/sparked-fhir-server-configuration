@@ -41,6 +41,10 @@ class FakeHapi(r.Http):
         self.store: dict[tuple[str, str], dict] = {}
         self.clock = 0
         self.writes = 0
+        self.cleared: list[tuple[str, str]] = []
+
+    def clear_validation_cache(self, name, version):
+        self.cleared.append((name, version))
 
     def add(self, res: dict) -> str:
         rid = str(len(self.store) + 1)
@@ -288,6 +292,78 @@ class RestoreTests(unittest.TestCase):
         code, out = self.go(s, apply=True)
         self.assertEqual(code, 1)
         self.assertIn("KeyError", out)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
+    def test_the_validator_cache_is_cleared_once_after_a_resave(self):
+        s = self.server()
+        lines = []
+        code = r.run(CATALOGUE, s, fetch, True, 3, 0, 0, log=lines.append, sleep=lambda _: None)
+        self.assertEqual(code, 0, lines)
+        self.assertEqual(s.cleared, [("p.core", "3.0.0")])
+        self.assertIn("validator cache cleared (no-op STORE_ONLY install of p.core#3.0.0)", lines)
+
+    def test_check_only_never_clears(self):
+        s = self.server()
+        self.go(s, apply=False)
+        self.assertEqual(s.cleared, [])
+
+    def test_a_lost_patch_answer_still_clears(self):
+        s = self.server()
+        real = s.patch
+
+        def lost(rtype, rid, ops, headers=None):
+            real(rtype, rid, ops, headers)
+            raise RuntimeError("PATCH: The read operation timed out")
+        s.patch = lost
+        code, out = self.go(s, apply=True)
+        self.assertEqual(s.cleared, [("p.core", "3.0.0")], out)
+
+    def test_the_cache_clear_request(self):
+        sent = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b"<html>ok</html>"
+
+        def urlopen(req, timeout):
+            sent.append(req)
+            return Resp()
+        orig = r.urllib.request.urlopen
+        r.urllib.request.urlopen = urlopen
+        try:
+            r.Http(r.DEFAULT_FHIR_BASE, "YTpi", r.DEFAULT_PACKAGE_API).clear_validation_cache("p.core", "3.0.0")
+        finally:
+            r.urllib.request.urlopen = orig
+        req = sent[0]
+        self.assertEqual(req.get_method(), "PUT")
+        self.assertEqual(req.full_url, "https://smile.sparked-fhir.com/aucore/package/write/install/by-spec")
+        self.assertEqual(json.loads(req.data), {"name": "p.core", "version": "3.0.0",
+                                                "installMode": "STORE_ONLY", "fetchDependencies": False})
+        self.assertEqual(req.get_header("Authorization"), "Basic YTpi")
+        self.assertEqual(req.get_header("Content-type"), "application/json")
+
+    def test_package_api_defaults_only_for_the_default_base(self):
+        self.assertEqual(r.package_api_for(r.DEFAULT_FHIR_BASE + "/", None), r.DEFAULT_PACKAGE_API)
+        self.assertIsNone(r.package_api_for("http://127.0.0.1:8080/fhir", None))
+        self.assertEqual(r.package_api_for("http://127.0.0.1:8080/fhir", "http://127.0.0.1:8080/pkg"),
+                         "http://127.0.0.1:8080/pkg")
+
+    def test_the_cache_is_left_alone_when_nothing_was_resaved(self):
+        s = self.server(order=("old", "new"))
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(s.cleared, [])
+
+    def test_a_failed_cache_clear_fails_the_run(self):
+        s = self.server()
+
+        def refuse(name, version):
+            raise RuntimeError("PUT /write/install/by-spec: HTTP 403")
+        s.clear_validation_cache = refuse
+        code, out = self.go(s, apply=True)
+        self.assertEqual(code, 1)
+        self.assertIn("could not clear the validator cache", out)
         self.assertEqual(self.newest(s, "patient"), "3.0.0")
 
     def test_a_failed_read_fails_the_run_without_a_traceback(self):

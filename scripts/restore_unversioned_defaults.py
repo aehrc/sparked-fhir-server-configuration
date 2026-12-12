@@ -32,6 +32,15 @@ resource, so the request validator does not see it. Each patch starts with a
 `test` of the versionId it read, so a resource that changed in between is left
 alone and the next round tries again.
 
+A patch does not clear the validator's StructureDefinition cache, which never
+expires: HAPI clears it on a PUT that changes a StructureDefinition, on any
+package install, and on a restart. So after any re-save the script calls
+Smile's package install for the default package, STORE_ONLY with no
+dependencies. The package is already stored, so the install writes nothing,
+but it clears the cache and the validator resolves the default again. Without
+this, $validate kept answering with the older version after a successful
+re-save (12 Dec 2026).
+
 The checked resource set comes from the package on packages.fhir.org (or the
 https URL Smile installs it from), so a new release that sets
 unversioned_default is covered without changing this script.
@@ -43,7 +52,8 @@ unversioned_default is covered without changing this script.
 --apply needs SMILECDR_AUTH_BASIC (base64 of user:password, a curator on
 DEFAULT; the read-only consent service refuses everyone else). Reads are
 anonymous. Exit status: 0 when every default is the newest copy at the end,
-1 when one is not (or a default version is missing), 2 on a usage error.
+1 when one is not (or a default version is missing, or the cache clear
+failed), 2 on a usage error.
 """
 
 from __future__ import annotations
@@ -67,6 +77,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ig_catalogue as cat  # noqa: E402
 
 DEFAULT_FHIR_BASE = "https://smile.sparked-fhir.com/aucore/fhir/DEFAULT"
+# Smile's package registry API for the same node (the one reload-ig-config uses).
+DEFAULT_PACKAGE_API = "https://smile.sparked-fhir.com/aucore/package"
 # Canonical types the validator resolves from the repository by URL, checked
 # when the server stores them. SearchParameter is left out on purpose:
 # re-saving one schedules a reindex, and search parameters are not resolved
@@ -93,12 +105,13 @@ class Canonical:
 class Http:
     """The FHIR server, behind three calls a test can replace."""
 
-    def __init__(self, base: str, auth: str | None):
+    def __init__(self, base: str, auth: str | None, package_api: str | None = None):
         self.base = base.rstrip("/")
         self.auth = auth
+        self.package_api = package_api.rstrip("/") if package_api else None
 
     def _request(self, method: str, path: str, body: dict | list | None = None, headers: dict | None = None,
-                 content_type: str = "application/fhir+json") -> dict:
+                 content_type: str = "application/fhir+json", parse: bool = True) -> dict:
         h = {"Accept": "application/fhir+json", "User-Agent": USER_AGENT}
         if body is not None:
             h["Content-Type"] = content_type
@@ -106,7 +119,8 @@ class Http:
             h["Authorization"] = f"Basic {self.auth}"
         h.update(headers or {})
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        url = path if path.startswith(("https://", "http://")) else self.base + path
+        req = urllib.request.Request(url, data=data, method=method, headers=h)
         # A write is not retried: if it landed but the answer was lost, a retry
         # fails its versionId test. The next round re-reads and carries on.
         attempts = ATTEMPTS if method == "GET" else 1
@@ -114,7 +128,7 @@ class Http:
             try:
                 with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 (fixed https base)
                     raw = resp.read()
-                return json.loads(raw) if raw else {}
+                return json.loads(raw) if raw and parse else {}
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt == attempts - 1:
                     detail = e.read()[:500].decode(errors="replace")
@@ -136,6 +150,16 @@ class Http:
 
     def read(self, rtype: str, rid: str) -> dict:
         return self._request("GET", f"/{rtype}/{urllib.parse.quote(rid, safe='')}")
+
+    def clear_validation_cache(self, name: str, version: str) -> None:
+        """Ask Smile to install a package it already stores: a no-op install
+        that clears the validator caches."""
+        if not self.package_api:
+            raise RuntimeError("no package API to clear the validator cache with (--package-api)")
+        spec = {"name": name, "version": version, "installMode": "STORE_ONLY", "fetchDependencies": False}
+        # Only the status matters; the body is not read (sync_packages.py does not either).
+        self._request("PUT", f"{self.package_api}/write/install/by-spec", spec,
+                      {"Accept": "application/json"}, content_type="application/json", parse=False)
 
     def patch(self, rtype: str, rid: str, ops: list[dict], headers: dict | None = None) -> dict:
         return self._request("PATCH", f"/{rtype}/{urllib.parse.quote(rid, safe='')}", ops, headers,
@@ -333,6 +357,11 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
         # The probe resource of a package lands early in its install.
         sleep(settle)
     failed: list[str] = []
+    # The package of a resource the run tried to re-save: its copy was on the
+    # server, so the package is installed and the no-op install below stores
+    # nothing. Counted on attempts, not successes: a patch whose answer was
+    # lost may still have landed and changed what the validator should see.
+    resaved_from: str | None = None
     for n in range(1, rounds + 1):
         stale, missing = report(check(http, items), log)
         if not stale and not missing:
@@ -344,6 +373,7 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
             log(f"round {n}: re-saving {len(stale)} resources")
             with ThreadPoolExecutor(WORKERS) as pool:
                 failed = [msg for msg in pool.map(lambda f: try_resave(http, f), stale) if msg]
+            resaved_from = resaved_from or stale[0].canonical.package
             for msg in failed:
                 log(f"  re-save failed: {msg}")
         if n < rounds:
@@ -351,9 +381,23 @@ def run(data: dict, http: Http, fetch: Callable[[str], bytes], apply: bool, roun
             sleep(settle)
     else:
         stale, missing = report(check(http, items), log)
+    cleared = True
+    if resaved_from:
+        # The validator still holds the versions it resolved before the re-save.
+        name, version = resaved_from.split("#", 1)
+        try:
+            http.clear_validation_cache(name, version)
+            log(f"validator cache cleared (no-op STORE_ONLY install of {resaved_from})")
+        except Exception as err:  # noqa: BLE001 (report it; the run then fails)
+            cleared = False
+            # A later run that finds nothing to re-save does not clear, so say how to do it by hand.
+            log(f"could not clear the validator cache, so $validate may still answer with the older "
+                f"version: {type(err).__name__}: {err}. Clear it with a reload-ig-config run of "
+                f"{resaved_from} as a custom STORE_ONLY package with force_reinstall and skip_uninstall, "
+                f"or restart the node")
     if not seeded:
         log("the seed wait timed out, so a package may not have installed; see the lines above")
-    return 0 if seeded and not stale and not missing else 1
+    return 0 if seeded and cleared and not stale and not missing else 1
 
 
 def try_resave(http: Http, f: Finding) -> str | None:
@@ -364,17 +408,28 @@ def try_resave(http: Http, f: Finding) -> str | None:
         return f"{f.canonical.label()}: {type(e).__name__}: {e}"
 
 
+def package_api_for(fhir_base: str, explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    return DEFAULT_PACKAGE_API if fhir_base.rstrip("/") == DEFAULT_FHIR_BASE else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fhir-base", default=DEFAULT_FHIR_BASE)
+    parser.add_argument("--package-api", default=None,
+                        help="Smile package API of the node, used to clear the validator cache after a re-save "
+                             f"(default {DEFAULT_PACKAGE_API} with the default --fhir-base)")
     parser.add_argument("--apply", action="store_true", help="re-save shadowed defaults (needs SMILECDR_AUTH_BASIC)")
     parser.add_argument("--rounds", type=int, default=1, help="check and re-save up to this many times")
     parser.add_argument("--settle", type=int, default=120, help="seconds between rounds")
     parser.add_argument("--wait-for-seed", type=int, default=0, metavar="SECONDS",
                         help="first wait until every installed smile entry is on the server")
     args = parser.parse_args(argv)
-    if not args.fhir_base.startswith(("https://", "http://127.0.0.1", "http://localhost")):
-        parser.error("--fhir-base must be https (or a local test server)")
+    for name, url in (("--fhir-base", args.fhir_base), ("--package-api", args.package_api or "https://")):
+        if not url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            parser.error(f"{name} must be https (or a local test server)")
+    package_api = package_api_for(args.fhir_base, args.package_api)
     auth = os.environ.get("SMILECDR_AUTH_BASIC") or None
     if args.apply and not auth:
         parser.error("--apply needs SMILECDR_AUTH_BASIC")
@@ -395,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             cache[url] = cat.http_get(url)
         return cache[url]
 
-    return run(data, Http(args.fhir_base, auth), fetch, args.apply, max(1, args.rounds), args.settle,
+    return run(data, Http(args.fhir_base, auth, package_api), fetch, args.apply, max(1, args.rounds), args.settle,
                args.wait_for_seed)
 
 
