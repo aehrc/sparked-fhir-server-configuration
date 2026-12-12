@@ -56,6 +56,7 @@ jobs:
   create-ig-pr:
     name: Open IG catalogue PR
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # push the request branch
       pull-requests: write # open and label the PR
@@ -72,10 +73,13 @@ jobs:
 
     steps:
       # main, whatever ref a dispatch names: the PR adds to main's catalogue.
+      # No token is left in .git while the request's package is read; the
+      # push step passes it to git for that one command.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -141,11 +145,17 @@ jobs:
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
           TITLE: ${{ steps.build.outputs.title }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # The checkout keeps no credential: authenticate git here, as
+          # actions/checkout would, for ls-remote and push only.
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          git_auth() { git -c "http.$GITHUB_SERVER_URL/.extraheader=$auth" "$@"; }
           branch="ig-request/issue-$ISSUE_NUMBER"
           # One branch per issue. An earlier run's branch is never overwritten:
           # a maintainer may have pushed to it.
-          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+          if git_auth ls-remote --exit-code --heads origin "$branch" > /dev/null; then
             echo "The branch $branch exists already, from an earlier run for this issue. Merge or close its pull request and delete the branch, then apply ready-for-automation again." \
               > "$RUNNER_TEMP/issue-field-errors"
             echo "::error::branch $branch exists already"
@@ -159,7 +169,7 @@ jobs:
           git status --short
           git commit --quiet -m "$TITLE" \
             -m "Requested in #$ISSUE_NUMBER. Rendered from the IG Release request by scripts/ig_request.py."
-          git push origin "$branch"
+          git_auth push origin "$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
       - name: Open the pull request
