@@ -231,21 +231,29 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
     return out
 
 
-def placements(entries: list[dict], additions: list[Addition]) -> dict[int, list[dict]]:
+def placements(entries: list[dict], additions: list[Addition]) -> dict[tuple[int, str], list[dict]]:
     """Where each new entry goes, keyed by the index in `entries` it goes before
-    (len(entries): the end), several at one place in version order. A new entry
-    follows the last of its package's versions that is older (ig_catalogue's
-    version_key, the order igs.yaml lists them in), or goes before the
-    package's first entry when none is; a package new to igs.yaml goes at the
-    end."""
-    out: dict[int, list[dict]] = {}
+    (len(entries): the end) and its package, several of one package at one
+    place in version order. A new entry follows the last of its package's
+    versions that is older (ig_catalogue's version_key, the order igs.yaml
+    lists them in), or goes before the package's first entry when none is; a
+    package new to igs.yaml goes at the end. Two packages can meet at one
+    index (one package's newest version, the next package's oldest): the keys
+    come in index order, and at one index the package that follows the entry
+    before it first, so the data (planned_data) and the text (edit_text) list
+    them alike."""
+    out: dict[tuple[int, str], list[dict]] = {}
     for a in sorted(additions, key=lambda a: c.version_key(a.entry["version"])):
         key = c.version_key(a.entry["version"])
         same = [i for i, x in enumerate(entries) if x["package"] == a.entry["package"]]
         older = [i for i in same if c.version_key(entries[i]["version"]) < key]
         at = older[-1] + 1 if older else same[0] if same else len(entries)
-        out.setdefault(at, []).append(a.entry)
-    return out
+        out.setdefault((at, a.entry["package"]), []).append(a.entry)
+
+    def order(k: tuple[int, str]) -> tuple[int, bool]:
+        at, package = k
+        return at, not (at > 0 and entries[at - 1]["package"] == package)
+    return {k: out[k] for k in sorted(out, key=order)}
 
 
 def planned_data(data: dict, p: Plan) -> dict:
@@ -260,8 +268,9 @@ def planned_data(data: dict, p: Plan) -> dict:
         del target["unversioned_default"]
     for package, line in p.new_packages.items():
         new["packages"][package] = copy.deepcopy(line)
-    for at, added in sorted(placements(data["entries"], p.additions).items(), reverse=True):
-        entries[at:at] = copy.deepcopy(added)
+    groups = placements(data["entries"], p.additions)
+    for at in sorted({at for at, _ in groups}, reverse=True):
+        entries[at:at] = copy.deepcopy([e for (i, _), added in groups.items() if i == at for e in added])
     return new
 
 
@@ -287,6 +296,17 @@ def flow(value) -> str:
         if not plain:
             return json.dumps(text, ensure_ascii=False)
     return text
+
+
+def key(name: str) -> str:
+    """A mapping key as igs.yaml writes it: plain when YAML reads it back as
+    that string, double-quoted otherwise (a word YAML reads as a boolean or
+    null, say)."""
+    try:
+        plain = c.load(f"{name}: x\n") == {name: "x"}
+    except (yaml.YAMLError, c.CatalogueError):
+        plain = False
+    return name if plain else json.dumps(name, ensure_ascii=False)
 
 
 def _top_node(text: str, name: str) -> yaml.Node:
@@ -362,19 +382,21 @@ def edit_text(text: str, data: dict, p: Plan) -> str:
         last = _top_node(text, "packages").value[-1]
         indent = " " * last[0].start_mark.column
         at = starts[_end_line(last[1], lines) + 1]
-        edits.append((at, at, "".join(f"{indent}{package}: {flow(line)}\n"
+        edits.append((at, at, "".join(f"{indent}{key(package)}: {flow(line)}\n"
                                       for package, line in p.new_packages.items())))
 
-    for i, added in placements(data["entries"], p.additions).items():
+    # New entries by the text offset they go at, in placement order, so that
+    # two packages meeting at one index are written as planned_data lists them.
+    inserts: dict[int, str] = {}
+    for (i, package), added in placements(data["entries"], p.additions).items():
         # After the older version it follows, or before the package's first
         # entry (below any comment above it), or after the last entry.
-        package = added[0]["package"]
         after = i == len(items) or (i > 0 and _scalar(items[i - 1], "package") == package)
         node = items[i - 1] if after else items[i]
         dash = " " * (node.start_mark.column - 2)
-        new_lines = "".join(f"{dash}- {flow(e)}\n" for e in added)
         at = starts[_end_line(node, lines) + 1] if after else starts[node.start_mark.line]
-        edits.append((at, at, new_lines))
+        inserts[at] = inserts.get(at, "") + "".join(f"{dash}- {flow(e)}\n" for e in added)
+    edits.extend((at, at, new_lines) for at, new_lines in inserts.items())
 
     for start, end, replacement in sorted(edits, key=lambda x: x[0], reverse=True):
         text = text[:start] + replacement + text[end:]
@@ -394,9 +416,13 @@ def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -
     try:
         declared = c.declared_dependencies(fetch(url))
     except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError, urllib.error.URLError) as err:
-        return [f"  - could not read package.json from {url} ({err})"]
+        return [f"  - could not read package.json from {url} (`{c.shown(err)}`)"]
     if not declared:
         return ["  - none declared"]
+    # The names and versions come from the package's package.json: only those
+    # igs.schema.json accepts are written into the PR body.
+    malformed = {k: v for k, v in declared.items() if not (c.is_package_id(k) and c.is_version(v))}
+    declared = {k: v for k, v in declared.items() if k not in malformed}
     r = c.entry_ref(entry)
     on_smile = "smile" in entry["targets"]
     smile = {c.entry_ref(e) for e in c.smile_entries(data)}
@@ -423,6 +449,9 @@ def dependency_lines(entry: dict, data: dict, added: set[str], fetch: c.Fetch) -
         else:
             status = "**not in the catalogue: add it as a smile entry, or a dependency_overrides entry**"
         out.append(f"  - `{dep}`: {status}")
+    if malformed:
+        out.append(f"  - **{len(malformed)} declared {'dependency is' if len(malformed) == 1 else 'dependencies are'} "
+                   "not a FHIR package id and version (not shown): read the package's package.json**")
     return out
 
 

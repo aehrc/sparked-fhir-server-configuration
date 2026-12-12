@@ -435,6 +435,87 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(comments(new_text), comments(text), "no comment lost, indented or not")
 
 
+class TextEditTests(unittest.TestCase):
+    """edit_text against hand-made plans, for cases a watcher run cannot reach."""
+
+    def test_two_packages_meeting_at_one_index_keep_their_places(self):
+        # AU Base 6.0.0 is followed by AU Core 2.0.0: a newer AU Base and an
+        # older AU Core both go between them, the AU Base one first.
+        data = c.load(CATALOGUE)
+        base = {"package": "hl7.fhir.au.base", "version": "7.0.0", "targets": ["tx-dev"]}
+        core = {"package": "hl7.fhir.au.core", "version": "1.0.0", "targets": ["tx-dev"]}
+        p = w.Plan(additions=[w.Addition(core, data["entries"][1]), w.Addition(base, data["entries"][0])])
+        self.assertEqual(list(w.placements(data["entries"], p.additions)),
+                         [(1, "hl7.fhir.au.base"), (1, "hl7.fhir.au.core")])
+        new = c.load(w.edit_text(CATALOGUE, data, p))  # raises if the text and the data disagree
+        self.assertEqual([c.entry_ref(e) for e in new["entries"][:4]],
+                         ["hl7.fhir.au.base#6.0.0", "hl7.fhir.au.base#7.0.0", "hl7.fhir.au.core#1.0.0",
+                          "hl7.fhir.au.core#2.0.0"])
+        self.assertEqual(c.version_order_problems(new["entries"]), [])
+
+    def test_a_new_package_at_the_end_follows_the_last_package_new_version(self):
+        data = c.load(CATALOGUE)
+        last = data["entries"][-1]
+        newer = dict(last, version="0.2.0")
+        added = {"package": "hl7.fhir.uv.ipa", "version": "1.1.0", "targets": ["tx-dev"]}
+        p = w.Plan(additions=[w.Addition(added, {}), w.Addition(newer, last)],
+                   new_packages={"hl7.fhir.uv.ipa": {"title": "IPA"}})
+        new = c.load(w.edit_text(CATALOGUE, data, p))
+        self.assertEqual([c.entry_ref(e) for e in new["entries"][-2:]],
+                         ["hl7.fhir.uv.xver-r5.r4#0.2.0", "hl7.fhir.uv.ipa#1.1.0"])
+
+    def test_package_ids_yaml_could_misread_are_written_as_text(self):
+        # Ids the schema accepts whose parts are YAML words for booleans or null.
+        data = c.load(CATALOGUE)
+        for package in ("yes.no", "null.x", "true.false", "on.off", "y.n", "no.null"):
+            with self.subTest(package=package):
+                self.assertTrue(c.is_package_id(package))
+                added = {"package": package, "version": "1.0.0", "targets": ["tx-dev"]}
+                p = w.Plan(additions=[w.Addition(added, {})], new_packages={package: {"title": "T"}})
+                new = c.load(w.edit_text(CATALOGUE, data, p))
+                self.assertEqual(new["packages"][package], {"title": "T"})
+                self.assertEqual(new["entries"][-1]["package"], package)
+                self.assertEqual(c.problems(new, seeded=[]), [])
+
+    def test_a_key_yaml_would_misread_is_quoted(self):
+        self.assertEqual(w.key("hl7.fhir.au.core"), "hl7.fhir.au.core")
+        for word in ("yes", "null", "true", "1.5", "~"):
+            with self.subTest(word=word):
+                self.assertEqual(w.key(word), f'"{word}"')
+                self.assertEqual(c.load(f"{w.key(word)}: x\n"), {word: "x"})
+
+
+class DependencyLineTests(unittest.TestCase):
+    """Names and versions from a package.json reach the PR body only when the
+    schema accepts them."""
+
+    def lines(self, dependencies: dict[str, str]) -> list[str]:
+        data = c.load(CATALOGUE)
+        entry = {"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["smile"]}
+        return w.dependency_lines(entry, data, set(), lambda _: tgz(dependencies))
+
+    def test_a_dependency_outside_the_schema_is_counted_not_written(self):
+        out = self.lines({"hl7.fhir.r4.core": "4.0.1", "Not A Package\nsecond line": "1.0.0",
+                          "hl7.fhir.au.base": "6.0.0 extra"})
+        self.assertEqual(out[0], "  - `hl7.fhir.r4.core#4.0.1`: provided by Smile")
+        self.assertEqual(len(out), 2, out)
+        self.assertIn("2 declared dependencies are not a FHIR package id and version (not shown)", out[1])
+        self.assertNotIn("second line", "\n".join(out))
+        self.assertNotIn("extra", "\n".join(out))
+
+    def test_every_line_is_one_line(self):
+        out = self.lines({"a\nb": "1.0.0"})
+        self.assertTrue(all("\n" not in line for line in out), out)
+
+    def test_an_unreadable_package_gives_a_plain_reason(self):
+        def fails(_):
+            raise c.CatalogueError("bad `value`\nline two")
+        data = c.load(CATALOGUE)
+        entry = {"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["smile"]}
+        [line] = w.dependency_lines(entry, data, set(), fails)
+        self.assertIn("(`bad ?value? line two`)", line)
+
+
 class FreezeTests(unittest.TestCase):
     def test_a_run_inside_a_freeze_holds(self):
         ws = Workspace(freeze=("2026-12-04T17:00:00+11:00", "2026-12-11T17:00:00+11:00"))

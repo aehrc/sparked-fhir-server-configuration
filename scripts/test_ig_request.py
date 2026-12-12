@@ -294,17 +294,84 @@ class BuildTests(unittest.TestCase):
         change = build(request(package="hl7.fhir.uv.ipa", version="1.1.0", targets=["tx-dev"]), packages=packages)
         self.assertEqual(change.data["packages"]["hl7.fhir.uv.ipa"], {"title": "hl7.fhir.uv.ipa"})
 
-    def test_a_title_with_a_colon_is_quoted_and_reads_back(self):
-        packages = Packages(titles={"hl7.fhir.uv.ipa": "FHIR IG: International Patient Access"})
+    def test_a_title_with_a_comma_is_quoted_and_reads_back(self):
+        packages = Packages(titles={"hl7.fhir.uv.ipa": "FHIR IG, International Patient Access"})
         change = build(request(package="hl7.fhir.uv.ipa", version="1.1.0", targets=["tx-dev"]), packages=packages)
-        self.assertEqual(change.data["packages"]["hl7.fhir.uv.ipa"]["title"], "FHIR IG: International Patient Access")
-        self.assertIn('{title: "FHIR IG: International Patient Access"}', change.text)
+        self.assertEqual(change.data["packages"]["hl7.fhir.uv.ipa"]["title"], "FHIR IG, International Patient Access")
+        self.assertIn('{title: "FHIR IG, International Patient Access"}', change.text)
+
+    def test_a_title_with_a_colon_or_slash_is_not_used(self):
+        for title in ("FHIR IG: International Patient Access", "IPA see https www.example.org/ipa"):
+            with self.subTest(title=title):
+                packages = Packages(titles={"hl7.fhir.uv.ipa": title})
+                change = build(request(package="hl7.fhir.uv.ipa", version="1.1.0", targets=["tx-dev"]),
+                               packages=packages)
+                self.assertEqual(change.data["packages"]["hl7.fhir.uv.ipa"], {"title": "hl7.fhir.uv.ipa"})
+
+    def test_a_new_package_is_named_by_its_id_in_the_pr_title(self):
+        change = build(request(package="hl7.fhir.uv.ipa", version="1.1.0", targets=["tx-dev"]))
+        self.assertEqual(change.data["packages"]["hl7.fhir.uv.ipa"]["title"], "International Patient Access")
+        self.assertEqual(q.pr_title(change), "Add hl7.fhir.uv.ipa 1.1.0 to the IG catalogue")
+        body = q.pr_body(change, q.changed_paths(change), Packages())
+        self.assertIn("its title (`International Patient Access`) comes from its package.json", body)
+
+    def test_a_known_package_is_named_by_its_catalogue_title(self):
+        change = build(request(version="2.1.0-draft", targets=["tx-dev"]))
+        self.assertEqual(q.pr_title(change), "Add AU Core 2.1.0-draft to the IG catalogue")
+
+    def test_a_package_json_name_outside_the_schema_is_not_echoed(self):
+        url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
+        packages = Packages(sources={url: tgz("Not An Id", "1.2.0-ballot")})
+        reasons = refusal(build, request(package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
+                                         source=url), packages=packages)
+        self.assertTrue(any("does not name a FHIR package id and version" in r for r in reasons), reasons)
+        self.assertFalse(any("Not An Id" in r for r in reasons), reasons)
+
+    def test_a_package_json_over_the_cap_is_refused(self):
+        url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
+        big = tgz("hl7.fhir.au.ps", "1.2.0-ballot", title="T" * (c.MAX_MANIFEST_BYTES + 1))
+        reasons = refusal(build, request(package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
+                                         source=url), packages=Packages(sources={url: big}))
+        self.assertTrue(any("larger than" in r for r in reasons), reasons)
+
+    def test_a_package_without_a_manifest_is_refused(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            info = tarfile.TarInfo("package/other.json")
+            info.size = 2
+            tar.addfile(info, io.BytesIO(b"{}"))
+        with self.assertRaises(c.CatalogueError):
+            c.package_manifest(buf.getvalue())
 
     def test_a_seed_that_does_not_render_is_refused(self):
         def fails(_):
             raise q.smile_seed.SeedError("cannot be placed")
         self.assertTrue(refusal(build, request(version="3.0.0", targets=["smile"], unversioned_default=True),
                                 seed=fails))
+
+
+class FetchTests(unittest.TestCase):
+    """package_get sends the request's source through source_get, even on
+    packages.fhir.org, so the redirect policy applies to it."""
+
+    def setUp(self):
+        self.calls: list[tuple[str, str]] = []
+        self.saved = q.source_get, c.http_get
+        q.source_get = lambda url: self.calls.append(("source_get", url)) or b"x"
+        c.http_get = lambda url: self.calls.append(("http_get", url)) or b"x"
+
+    def tearDown(self):
+        q.source_get, c.http_get = self.saved
+
+    def test_a_registry_source_goes_through_the_source_policy(self):
+        source = "https://packages.fhir.org/hl7.fhir.au.ps/1.1.0-draft"
+        get = q.package_get(source)
+        get(source)
+        get(source)
+        get("https://packages.fhir.org/hl7.fhir.au.ps")
+        get("https://hl7.org.au/fhir/ps/package.tgz")
+        self.assertEqual(self.calls, [("source_get", source), ("http_get", "https://packages.fhir.org/hl7.fhir.au.ps"),
+                                      ("source_get", "https://hl7.org.au/fhir/ps/package.tgz")])
 
 
 class OutputTests(unittest.TestCase):

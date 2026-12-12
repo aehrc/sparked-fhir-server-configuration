@@ -35,8 +35,11 @@ The checks:
 
 A new entry copies the smile install settings of its package's newest entry,
 as the watcher's do. A package new to igs.yaml takes its title from its
-package.json, and, with the smile target, a smile_file_stem made from its id;
-the reviewer may change either before the merge.
+package.json (plain words only, else its id), and, with the smile target, a
+smile_file_stem made from its id; the reviewer may change either before the
+merge. The PR and commit title name a new package by its id. Text from a
+package.json reaches the PR body or the issue only in the shapes
+igs.schema.json accepts (scripts/ig_watch.py, dependency_lines).
 
 Usage:
   python scripts/ig_request.py REQUEST.json --dry-run    # report; write nothing
@@ -53,7 +56,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import io
 import json
 import os
 import re
@@ -82,9 +84,10 @@ CLIP = 100
 # the PR body's issue link (the first "#<number>") could read: no "@", "#",
 # backticks, quotes, angle brackets or backslashes.
 SOURCE_URL = re.compile(r"https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~:/?!$&()*+,;=%-]*)?")
-# A title taken from a package.json, written into igs.yaml and the PR: plain
-# words and punctuation only, else the package id stands in.
-TITLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,:;()'&/+_-]{0,199}")
+# A title taken from a package.json, written into igs.yaml and named in the PR
+# body: plain words and punctuation only (no ":" or "/", so no URL), else the
+# package id stands in. The PR and commit title name a new package by its id.
+TITLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,;()'&+_-]{0,199}")
 EXIT_REFUSED = 2
 
 
@@ -246,27 +249,18 @@ def source_get(url: str) -> bytes:
     return body
 
 
-def manifest(tgz: bytes) -> dict:
-    """package/package.json from a package .tgz."""
-    with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tar:
-        member = tar.extractfile("package/package.json")
-        if member is None:
-            raise c.CatalogueError("no package/package.json in the package")
-        doc = json.load(member)
-    if not isinstance(doc, dict):
-        raise c.CatalogueError("package.json is not an object")
-    return doc
-
-
-def package_get() -> c.Fetch:
-    """The fetch a run uses: packages.fhir.org as ig_catalogue reads it, any
-    other URL (a source) through source_get, each URL read once (the package
-    is read again for the PR body)."""
+def package_get(source: str = "") -> c.Fetch:
+    """The fetch a run uses: the request's source URL, and any URL outside
+    packages.fhir.org, through source_get (a source on packages.fhir.org too,
+    so the redirect policy applies to it); the registry's own URLs as
+    ig_catalogue reads them. Each URL is read once (the package is read again
+    for the PR body)."""
     seen: dict[str, bytes] = {}
 
     def get(url: str) -> bytes:
         if url not in seen:
-            seen[url] = c.http_get(url) if url.startswith(c.REGISTRY + "/") else source_get(url)
+            registry = url.startswith(c.REGISTRY + "/") and url != source
+            seen[url] = c.http_get(url) if registry else source_get(url)
         return seen[url]
     return get
 
@@ -327,9 +321,9 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
     published = True
     if req.source:
         try:
-            doc = manifest(fetch(req.source))
+            doc = c.package_manifest(fetch(req.source))
         except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError, urllib.error.URLError) as err:
-            raise RequestError(f"The package could not be read from {clip(req.source)} ({clip(err)})") from None
+            raise RequestError(f"The package could not be read from {clip(req.source)} ({c.shown(err, CLIP)})") from None
     else:
         try:
             versions = c.registry_versions(req.package, fetch)
@@ -339,10 +333,10 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
             versions = set()
         if req.version in versions:
             try:
-                doc = manifest(fetch(c.package_url({"package": req.package, "version": req.version})))
+                doc = c.package_manifest(fetch(c.package_url({"package": req.package, "version": req.version})))
             except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError) as err:
                 raise RequestError(f"{clip(r)} is listed on packages.fhir.org but its package could not be "
-                                   f"read ({clip(err)})") from None
+                                   f"read ({c.shown(err, CLIP)})") from None
         elif req.planned and dt.date.fromisoformat(req.planned) >= today:
             published = False
             notes.append(f"{r} is not on packages.fhir.org yet; it is planned for {req.planned}, and "
@@ -353,12 +347,16 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
             raise RequestError(f"{clip(r)} is not on packages.fhir.org, and the request gives {why}. Give the "
                                "URL of its package.tgz, or the date it is due to be published.")
     if doc is not None and (doc.get("name"), doc.get("version")) != (req.package, req.version):
-        raise RequestError(f"The package found is {clip(doc.get('name'), 60)}#{clip(doc.get('version'), 40)}, "
-                           f"not the {clip(r)} requested")
+        # Named only when its package.json gives a package id and version.
+        name, version = doc.get("name"), doc.get("version")
+        found = (f"is {c.ref(name, version)}" if c.is_package_id(name) and c.is_version(version)
+                 else "does not name a FHIR package id and version in its package.json")
+        raise RequestError(f"The package found {found}, not the {clip(r)} requested")
 
     held = [e for e in data["entries"] if e["package"] == req.package]
     plan = w.Plan()
-    if req.package not in data["packages"]:
+    new_package = req.package not in data["packages"]
+    if new_package:
         if doc is None:
             raise RequestError(f"{clip(req.package)} is new to igs.yaml, so its package must be readable now "
                                "(on packages.fhir.org or at its source URL) to name it")
@@ -371,7 +369,7 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
             taken = {p.get("smile_file_stem") for p in data["packages"].values()}
             line["smile_file_stem"] = file_stem(req.package, taken)
         plan.new_packages[req.package] = line
-        notes.append(f"{req.package} is new to igs.yaml: its title ({title}) comes from its package.json"
+        notes.append(f"{req.package} is new to igs.yaml: its title (`{title}`) comes from its package.json"
                      + (f", and its smile_file_stem ({line['smile_file_stem']}) from its id; it names the seed "
                         "files and cannot change once seeded, so change it now if it should differ"
                         if "smile_file_stem" in line else "") + ".")
@@ -400,7 +398,10 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
     if found:
         raise RequestError(*(f"With this entry, igs.yaml fails its checks: {clip(p, 300)}" for p in found))
 
-    change = Change(request=req, entry=entry, title=new["packages"][req.package]["title"], text=new_text,
+    # A new package's title comes from its package.json: the PR and commit
+    # title name it by its id instead.
+    change = Change(request=req, entry=entry,
+                    title=req.package if new_package else new["packages"][req.package]["title"], text=new_text,
                     data=new, rendered=c.render_json(new, events_dir), plan=plan, published=published, notes=notes)
     if "smile" in req.targets:
         try:
@@ -519,12 +520,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-url", help="link to the workflow run, for the PR body")
     args = parser.parse_args(argv)
 
-    fetch = package_get()
     try:
         raw = json.loads(args.request.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise RequestError("the request must be a JSON object")
         req = parse_request(raw)
+        fetch = package_get(req.source)
         change = build(req, c.CATALOGUE.read_text(encoding="utf-8"), fetch=fetch)
     except RequestError as err:
         for reason in err.reasons:
