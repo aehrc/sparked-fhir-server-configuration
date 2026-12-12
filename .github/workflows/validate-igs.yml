@@ -8,7 +8,8 @@ name: Validate IG Catalogue
 # Smile seed (module-config/packages, aucore's startup_installation_specs,
 # the values-common.yaml mappedFiles and deploy/smilecdr/mapped-files.yaml)
 # must be what scripts/smile_seed.py renders from the smile entries, so a
-# catalogue change without its rendered seed fails here.
+# catalogue change without its rendered seed fails here, and each seeded
+# entry must install after the seeded entries its package.json declares.
 # A daily run re-reads the registry, so a planned version that is published,
 # or one past its date and still missing, is checked without a new change.
 # Fix a stale igs.json or seed by re-rendering both:
@@ -113,3 +114,9 @@ jobs:
 
       - name: Check declared dependencies
         run: python scripts/ig_catalogue.py --check-deps
+
+      - name: Check the Smile seed installs each package after its dependencies
+        # Reads each seeded entry's package.json. The offline check above
+        # covers the order of a package's versions; this one covers the order
+        # across packages, including entries added to the seed by hand.
+        run: python scripts/smile_seed.py --check-deps

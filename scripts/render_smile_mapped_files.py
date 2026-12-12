@@ -17,6 +17,13 @@ under mappedFiles, which scripts/smile_seed.py writes from igs.yaml; the scripts
 are SCRIPT_FILES below. A package already in the output keeps its place and a new
 one follows the others, so adding a package changes no other entry's position.
 
+--check proves the output is what values-common.yaml and the package files
+render, and that every package file a node's startup_installation_specs names
+is registered. It cannot tell a package that should be there from one removed
+by hand from both files: that is scripts/smile_seed.py --check, which renders
+the whole seed from igs.yaml. A package-*.json registration mounted anywhere but
+the config_seeding directory is refused, not skipped.
+
 Usage:
   python3 scripts/render_smile_mapped_files.py          # write the file
   python3 scripts/render_smile_mapped_files.py --check  # exit 1 if it is stale
@@ -30,15 +37,20 @@ import argparse
 import re
 import sys
 from pathlib import Path
+from typing import Callable
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "deploy" / "smilecdr" / "mapped-files.yaml"
 VALUES = Path("module-config") / "values-common.yaml"
+MULTINODE = Path("module-config") / "simplified-multinode.yaml"
 PACKAGES = "module-config/packages"
 SEEDING = "/home/smile/smilecdr/classes/config_seeding"
-PACKAGE_FILE = re.compile(r"^package-[^/\s]+\.json$")
+# The one pattern for a package spec's file name, used with fullmatch here, in
+# scripts/smile_seed.py and (anchored) in igs.schema.json's smile_unseeded_files.
+PACKAGE_FILE = re.compile(r"package-[A-Za-z0-9.-]+\.json")
+SEEDED_FILE = re.compile(r"classpath:/?config_seeding/(" + PACKAGE_FILE.pattern + r")(?=[\s\"']|$)")
 
 # (name in the pod, source file relative to the repository root, mount directory),
 # after the package specs. The order is the order of the output file only; Helm
@@ -51,18 +63,80 @@ SCRIPT_FILES = [
     ("consent-default-readonly.js", "module-config/consent-default-readonly.js", SEEDING),
 ]
 
+# Reads a file relative to the repository root: its text, or None when it is
+# missing. scripts/smile_seed.py passes one that sees the files it is about to
+# write, so the whole render happens before anything is written.
+Read = Callable[[str], "str | None"]
 
-def mapped_files(root: Path = ROOT) -> list[tuple[str, str, str]]:
+
+class RenderError(Exception):
+    pass
+
+
+class UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that refuses a key given twice in one mapping; PyYAML would
+    keep the last one silently, and Helm would mount one file twice or not at all."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise RenderError(f"line {key_node.start_mark.line + 1}: key {key!r} given twice")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def load_yaml(text: str, where: str):
+    try:
+        return yaml.load(text, Loader=UniqueKeyLoader)  # noqa: S506 (a SafeLoader subclass)
+    except RenderError as err:
+        raise RenderError(f"{where}: {err}") from None
+
+
+def reader(root: Path) -> Read:
+    def read(rel: str) -> str | None:
+        path = root / rel
+        return path.read_text(encoding="utf-8") if path.exists() else None
+    return read
+
+
+def registered_packages(values_text: str) -> list[str]:
+    """The package specs values-common.yaml mounts into config_seeding, in its order."""
+    values = (load_yaml(values_text, str(VALUES)) or {}).get("mappedFiles") or {}
+    out = []
+    for name, f in values.items():
+        if not (isinstance(name, str) and name.startswith("package-") and name.endswith(".json")):
+            continue
+        path = (f or {}).get("path") if isinstance(f, dict) else None
+        if not PACKAGE_FILE.fullmatch(name) or path != SEEDING:
+            raise RenderError(f"{VALUES}: mappedFiles {name} (path {path}) is not a package spec mounted at "
+                              f"{SEEDING}; package specs are mounted there and nowhere else")
+        out.append(name)
+    return out
+
+
+def mapped_files(root: Path = ROOT, read: Read | None = None) -> list[tuple[str, str, str]]:
     """The package specs values-common.yaml registers, in the order the committed
     output lists them (new ones after, in values-common.yaml order), then SCRIPT_FILES."""
-    values = yaml.safe_load((root / VALUES).read_text(encoding="utf-8")).get("mappedFiles") or {}
-    registered = [name for name, f in values.items()
-                  if PACKAGE_FILE.match(name) and (f or {}).get("path") == SEEDING]
-    out = root / OUT.relative_to(ROOT)
-    listed = list((yaml.safe_load(out.read_text(encoding="utf-8")) or {}).get("mappedFiles") or {}) \
-        if out.exists() else []
+    read = read or reader(root)
+    values_text = read(str(VALUES))
+    if values_text is None:
+        raise RenderError(f"{VALUES} does not exist")
+    registered = registered_packages(values_text)
+    out_text = read(str(OUT.relative_to(ROOT)))
+    listed = list((load_yaml(out_text, str(OUT.relative_to(ROOT))) or {}).get("mappedFiles") or {}) \
+        if out_text else []
     order = [n for n in listed if n in registered] + [n for n in registered if n not in listed]
     return [(n, f"{PACKAGES}/{n}", SEEDING) for n in order] + SCRIPT_FILES
+
+
+def unmounted_seed_files(root: Path = ROOT, read: Read | None = None) -> list[str]:
+    """Package specs a node's startup_installation_specs names that are not mounted."""
+    read = read or reader(root)
+    multinode = read(str(MULTINODE)) or ""
+    mounted = {name for name, _, _ in mapped_files(root, read)}
+    return sorted({m.group(1) for m in SEEDED_FILE.finditer(multinode)} - mounted)
 
 
 HEADER = """\
@@ -93,23 +167,27 @@ def block_scalar(text: str, indent: str) -> str:
     return yaml.safe_dump(text, default_style='"', width=1 << 20).rstrip("\n").removesuffix("\n...") + "\n"
 
 
-def render(root: Path = ROOT) -> str:
-    files = mapped_files(root)
+def render(root: Path = ROOT, read: Read | None = None) -> str:
+    read = read or reader(root)
+    files = mapped_files(root, read)
+    sources = {}
+    for name, src, _ in files:
+        sources[name] = read(src)
+        if sources[name] is None:
+            raise RenderError(f"{src} does not exist, but mappedFiles registers {name}")
     out = [HEADER, "mappedFiles:\n"]
     for name, src, path in files:
-        data = (root / src).read_text(encoding="utf-8")
+        data = sources[name]
         out.append(f"  {name}:\n")
         out.append(f"    path: {path}\n")
         out.append("    data: " + block_scalar(data, "      "))
     text = "".join(out)
-    parsed = yaml.safe_load(text)["mappedFiles"]
-    for name, src, path in files:
-        want = (root / src).read_bytes()
-        got = parsed[name]["data"].encode("utf-8")
-        if got != want or parsed[name]["path"] != path:
-            sys.exit(f"render_smile_mapped_files: {name} does not round-trip byte for byte")
+    parsed = load_yaml(text, "the rendered mapped files")["mappedFiles"]
+    for name, _, path in files:
+        if parsed[name]["data"] != sources[name] or parsed[name]["path"] != path:
+            raise RenderError(f"{name} does not round-trip byte for byte")
     if len(parsed) != len(files):
-        sys.exit("render_smile_mapped_files: duplicate names in the mapped files")
+        raise RenderError("duplicate names in the mapped files")
     return text
 
 
@@ -118,13 +196,23 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if the committed file is stale")
     args = ap.parse_args()
 
-    count = len(mapped_files())
-    text = render()
+    try:
+        count = len(mapped_files())
+        text = render()
+    except (RenderError, yaml.YAMLError) as err:
+        print(f"render_smile_mapped_files: {err}", file=sys.stderr)
+        return 1
 
     if args.check:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if current != text:
             print(f"{OUT.relative_to(ROOT)} is stale: run python3 scripts/render_smile_mapped_files.py and commit it", file=sys.stderr)
+            return 1
+        unmounted = unmounted_seed_files()
+        if unmounted:
+            print(f"{MULTINODE} seeds {', '.join(unmounted)}, which {VALUES} does not mount; a node would "
+                  "start pointing at a missing file (scripts/smile_seed.py renders both from igs.yaml)",
+                  file=sys.stderr)
             return 1
         print(f"{OUT.relative_to(ROOT)} is up to date ({count} files)")
         return 0

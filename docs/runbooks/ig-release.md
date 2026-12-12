@@ -444,7 +444,10 @@ what that guide leaves implicit.
      `smile.install_mode`, `smile.fetch_dependencies` or `smile.package_url` only to
      differ. A package new to Smile also needs `smile_file_stem` under `packages`, which
      names its file `module-config/packages/package-<stem>-<version>.json`. List a
-     package's versions oldest first: the seed installs them in that order.
+     package's versions oldest first, in FHIR package version order (the check
+     fails otherwise): the seed installs them in that order. To take a version off
+     aucore, set `retired` on its entry; deleting the entry or dropping its `smile`
+     target fails the generator instead of removing it.
   2. For each declared dependency the `Validate IG Catalogue` check reports, add a smile
      entry at the declared version, or a reviewed `dependency_overrides` entry (a shared
      package such as HL7 Terminology or SMART App Launch is served by the newer one
@@ -465,8 +468,8 @@ what that guide leaves implicit.
      ```
 
      A run that adds a smile entry reads every smile entry's `package.json` from
-     packages.fhir.org to place the new one, so it needs the network and takes a minute
-     or two.
+     packages.fhir.org to place the new one (any seeded entry may declare it), so it
+     needs the network, and an unreachable package stops it.
 
 - **Verify:** the PR adds `module-config/packages/package-<stem>-<version>.json` beside
   the older versions and adds it to aucore's `startup_installation_specs` after its
@@ -478,15 +481,18 @@ what that guide leaves implicit.
   Catalogue` passes, including **Check the Smile seed is rendered from igs.yaml**.
 - **What goes wrong:**
   - The generator refuses a version it **cannot place**: one that must follow an entry
-    that has to come after it, usually because the package's versions are not listed
-    oldest first. Fix the order in `igs.yaml`; reordering the seed itself rolls aucore.
+    that has to come after it, for example a version older than one already seeded that
+    an early seed entry declares. Reordering the seed by hand rolls aucore.
   - **Retiring is not removing.** A `retired` entry leaves the seed and its package file
     goes, but the installed package stays on the running node (step 2.3 and #92 for
     removal).
   - `smile_unseeded_files` lists the two package files Smile mounts but aucore does not
     seed; the generator keeps them, since dropping a mounted file restarts Smile.
   - The seed the generator started from is kept in its order, including IPS 2.0.1 after
-    AU PS 1.0.0, which declares it; only new entries are placed by their dependencies.
+    AU PS 1.0.0, which declares it. That is the one recorded exception
+    (`ORDER_EXCEPTIONS` in `scripts/smile_seed.py`): `smile_seed.py --check-deps`, in the
+    **Declared dependencies** job, fails on any other seeded entry installed before a
+    dependency it declares, including one added to the seed by hand.
 
 <a id="step-2-3"></a>
 #### 2.3 Merge and deploy to the running node

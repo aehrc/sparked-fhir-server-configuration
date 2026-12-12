@@ -11,27 +11,39 @@ From the catalogue entries that target smile and are not retired, this writes:
 terraform/main.tf names no package file: it reads deploy/smilecdr/mapped-files.yaml.
 
 A merge to main is the deploy: Argo CD renders these files and rolls aucore, so
-any byte this script changes restarts Smile CDR. It therefore keeps what is
-already there in the order it is in, and only adds and drops:
+any byte this script changes restarts Smile CDR, and a bad seed aborts its
+startup. It therefore keeps what is already there in the order it is in, and
+only adds and drops:
 
   - An entry already seeded keeps its place. A new entry goes in just before
     the first seeded entry that has to follow it (a newer version of its
     package, or an entry that declares it), or at the end, and after every
     entry it has to follow (an older version of its package, or a dependency
-    it declares). Older versions come first, so the newest is installed last
-    (ADR 0006). "Older" is catalogue order: list a package's versions oldest
-    first in igs.yaml. Placing a new entry reads every smile entry's declared
-    dependencies from its package.json, so a run that adds one needs the
-    network.
+    it declares). A package's versions install oldest first, in FHIR package
+    version order, so the newest is installed last (ADR 0006); igs.yaml lists
+    them in that order too (ig_catalogue.py checks it). Placing a new entry
+    reads the declared dependencies of every smile entry from its package.json,
+    so a run that adds one needs the network.
   - A newer version never replaces an older one. An entry leaves the seed, and
-    its package file and registrations go, only when it is retired or removed
-    from igs.yaml.
+    its package file and registrations go, only when it is retired. A seeded
+    or mounted package whose entry is gone, or lost its smile target without
+    being retired, is an error, not a removal.
   - smile_unseeded_files in igs.yaml lists package files that are mounted but
     not seeded by aucore; they stay as they are.
+  - In values-common.yaml only the package registrations change: a new one
+    follows the last registration, a dropped one goes, and every other line
+    (comments, other mapped files) stays where it is. A mappedFiles block this
+    script cannot edit line by line is refused.
+
+Everything is rendered in memory and checked before any file is written.
 
 Usage:
-  python scripts/smile_seed.py           # write the files
-  python scripts/smile_seed.py --check   # CI: exit 1 when the committed files differ from the render
+  python scripts/smile_seed.py               # write the files
+  python scripts/smile_seed.py --check       # CI, offline: exit 1 when the committed
+                                             # files differ from the render, or a
+                                             # package's versions are seeded out of order
+  python scripts/smile_seed.py --check-deps  # CI, network: exit 1 when a seeded entry
+                                             # installs before a dependency it declares
 
 Dependencies: PyYAML and jsonschema (events/requirements.txt).
 """
@@ -40,14 +52,17 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import filecmp
 import json
+import os
 import re
-import shutil
 import sys
+import tarfile
 import tempfile
+import urllib.request
 from pathlib import Path
-from typing import Callable
+from typing import IO, Callable
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -57,18 +72,30 @@ from update_node_packages import find_node_package_spec_line  # noqa: E402
 
 REPO_ROOT = c.REPO_ROOT
 PACKAGES = Path("module-config") / "packages"
-MULTINODE = Path("module-config") / "simplified-multinode.yaml"
-VALUES = Path("module-config") / "values-common.yaml"
-# What the generator owns, relative to the repository root; --check compares these.
-OWNED = (Path("module-config"), Path("deploy") / "smilecdr")
+MULTINODE = mapped.MULTINODE
+VALUES = mapped.VALUES
+MAPPED_OUT = mapped.OUT.relative_to(mapped.ROOT)
 NODE = c.SMILE_NODE
 SEED_PREFIX = c.SEED_PREFIX
 SEEDING = mapped.SEEDING
 SPEC_KEY = "package_registry.startup_installation_specs"
-PACKAGE_FILE = re.compile(r"^package-[a-z0-9.-]+\.json$")
+PACKAGE_FILE = mapped.PACKAGE_FILE
 
-# ref -> that package's declared dependencies {package: version}
-Dependencies = dict[str, dict[str, str]]
+# Seeded entries that install before a dependency they declare, kept because
+# reordering the seed rolls aucore. --check-deps fails on any other, and on an
+# exception the seed no longer needs. (dependent, dependency): why.
+ORDER_EXCEPTIONS = {
+    ("hl7.fhir.au.ps#1.0.0", "hl7.fhir.uv.ips#2.0.1"): (
+        "AU PS 1.0.0 was seeded before IPS 2.0.1 (#47, #171). IPS 2.0.1 is STORE_ONLY with "
+        "fetchDependencies, so its resources are not installed either way; move it ahead of AU PS 1.0.0 "
+        "in a roll that is happening anyway, then drop this exception."
+    ),
+}
+
+# ref -> that package's declared dependencies {package: version}, read on demand.
+Declared = Callable[[str], dict[str, str]]
+# Opens a URL for reading, as a binary stream.
+Opener = Callable[[str], IO[bytes]]
 
 
 class SeedError(Exception):
@@ -117,6 +144,21 @@ def wanted(data: dict) -> dict[str, tuple[dict, str]]:
     return out
 
 
+def leaving(data: dict, name: str, where: str) -> str:
+    """Why a package file the seed or mappedFiles names may go: its entry is retired.
+    Anything else is a mistake to report, not a removal to make."""
+    for e in data["entries"]:
+        stem = data["packages"].get(e["package"], {}).get("smile_file_stem")
+        if not stem or f"package-{stem}-{e['version']}.json" != name:
+            continue
+        if "retired" in e:
+            return f"{c.entry_ref(e)} is retired"
+        raise SeedError(f"{where} {name}, but {c.entry_ref(e)} no longer targets smile; an entry leaves aucore "
+                        "only when it is retired: set retired on it (ADR 0005), or put smile back in its targets")
+    raise SeedError(f"{where} {name}, which no igs.yaml entry renders; an entry leaves aucore only when it is "
+                    "retired: restore the entry and set retired on it (ADR 0005)")
+
+
 # ---------------------------------------------------------------- seed order
 
 
@@ -131,49 +173,78 @@ def resolve(data: dict, smile: set[str], package: str, version: str) -> str | No
     return None
 
 
-def order_problems(data: dict, seed: list[str]) -> list[str]:
-    """A package's seeded versions in catalogue order, oldest first (ADR 0006)."""
+def requirements(data: dict, refs: list[str], declared: Declared) -> dict[str, set[str]]:
+    """ref -> the smile entries it declares, directly or through an override."""
+    smile = set(wanted(data))
+    return {r: {d for p, v in declared(r).items() if (d := resolve(data, smile, p, v)) and d != r} for r in refs}
+
+
+def split(r: str) -> tuple[str, str]:
+    package, _, version = r.partition("#")
+    return package, version
+
+
+def older(a: str, b: str) -> bool:
+    """a is an older version of b's package."""
+    (pa, va), (pb, vb) = split(a), split(b)
+    return pa == pb and c.version_key(va) < c.version_key(vb)
+
+
+def version_order_problems(seed: list[str]) -> list[str]:
+    """Each package's seeded versions oldest first (ADR 0006). Offline."""
     out = []
-    by_package: dict[str, list[str]] = {}
-    for e in c.smile_entries(data):
-        by_package.setdefault(e["package"], []).append(c.entry_ref(e))
-    for package, refs in by_package.items():
-        seeded = [r for r in seed if r in refs]
-        if seeded != [r for r in refs if r in seeded]:
-            out.append(f"{package}: seeded as {', '.join(seeded)}, but igs.yaml lists them as "
-                       f"{', '.join(r for r in refs if r in seeded)}; older versions are seeded first "
-                       "(ADR 0006), so list them oldest first in igs.yaml or reorder the seed by hand")
+    for i, r in enumerate(seed):
+        later = [s for s in seed[:i] if older(r, s)]
+        if later:
+            out.append(f"{r} is seeded after {', '.join(later)}, a newer version of its package; older versions "
+                       "install first so the newest is installed last (ADR 0006)")
     return out
 
 
-def seed_order(data: dict, current: list[str], dependencies: Callable[[], Dependencies]) -> list[str]:
-    """The refs aucore seeds: the current ones still wanted, in their order, and the
-    new ones placed by their constraints. dependencies is called only when there is
-    a new entry to place."""
+def dependency_order_problems(data: dict, seed: list[str], declared: Declared) -> list[str]:
+    """Each seeded entry after every seeded entry it declares, but for ORDER_EXCEPTIONS.
+    Reads every seeded entry's package.json."""
+    needs = requirements(data, seed, declared)
+    out, used = [], set()
+    for i, r in enumerate(seed):
+        for d in sorted(needs[r]):
+            if d in seed and seed.index(d) > i:
+                if (r, d) in ORDER_EXCEPTIONS:
+                    used.add((r, d))
+                else:
+                    out.append(f"{r} is seeded before {d}, which it declares; a package installs after its "
+                               "dependencies (reorder the seed by hand, which rolls aucore)")
+    for r, d in ORDER_EXCEPTIONS:
+        if (r, d) not in used:
+            out.append(f"ORDER_EXCEPTIONS in scripts/smile_seed.py lists {r} before {d}, which the seed no longer "
+                       "has; remove the exception")
+    return out
+
+
+def seed_order(data: dict, current: list[str], declared: Declared,
+               missing: Callable[[list[str]], None] | None = None) -> list[str]:
+    """The refs aucore seeds: the current ones, in their order, and the new ones
+    placed by their constraints. current holds only wanted refs. declared is
+    called only when there is a new entry to place; missing, when given, is
+    called with the new refs first (the offline check refuses there)."""
     want = wanted(data)
-    seed = [r for r in current if r in want]
-    problems = order_problems(data, seed)
+    seed = list(current)
+    problems = version_order_problems(seed)
     if problems:
         raise SeedError("; ".join(problems))
     new = [r for r in want if r not in seed]
     if not new:
         return seed
+    if missing:
+        missing(new)
 
-    declared = dependencies()
-    smile = set(want)
-    needs = {r: {d for p, v in declared.get(r, {}).items() if (d := resolve(data, smile, p, v)) and d != r}
-             for r in want}
-    catalogue = list(want)
-    package = {r: want[r][0]["package"] for r in want}
-
-    def older(a: str, b: str) -> bool:
-        return package[a] == package[b] and catalogue.index(a) < catalogue.index(b)
+    needs = requirements(data, list(want), declared)
 
     # Among the new entries, dependencies and older versions first; otherwise catalogue order.
     pending, ordered = list(new), []
     while pending:
         ready = [r for r in pending
-                 if not any(o in pending and o != r and (o in needs[r] or older(o, r)) for o in pending)]
+                 if not any(o != r and (o in needs[r] or older(o, r)) for o in pending)]
         if not ready:
             raise SeedError(f"new smile entries depend on each other in a cycle: {', '.join(pending)}")
         ordered.append(ready[0])
@@ -191,19 +262,66 @@ def seed_order(data: dict, current: list[str], dependencies: Callable[[], Depend
     return seed
 
 
-def fetch_dependencies(data: dict, fetch: c.Fetch = c.http_get) -> Dependencies:
-    out: Dependencies = {}
-    for e in c.smile_entries(data):
-        url = c.package_url(e)
-        print(f"reading declared dependencies of {c.entry_ref(e)} from {url}", file=sys.stderr)
-        try:
-            out[c.entry_ref(e)] = c.declared_dependencies(fetch(url))
-        except Exception as err:  # noqa: BLE001 (any failure here stops the run with its cause)
-            raise SeedError(f"{c.entry_ref(e)}: could not read package.json from {url} ({err})") from err
-    return out
+# ---------------------------------------------------------------- declared dependencies
 
 
-# ---------------------------------------------------------------- the files
+def dependency_url(entry: dict, log: Callable[[str], None]) -> str:
+    """Where to read an entry's package.json: its https smile.package_url, else its
+    source. A file: package_url is a path inside the Smile pod, which this script
+    cannot read, so the same package id and version is read from the registry
+    (or the source) instead, and the run says so."""
+    url = c.package_url(entry)
+    seed_url = entry.get("smile", {}).get("package_url", "")
+    if seed_url.startswith("file:"):
+        log(f"note: {c.entry_ref(entry)} is seeded from {seed_url}, which cannot be read from here; reading its "
+            f"declared dependencies from {url}, the same package id and version")
+    return url
+
+
+def open_url(url: str) -> IO[bytes]:
+    req = urllib.request.Request(url, headers={"User-Agent": c.USER_AGENT, "Accept": "*/*"})
+    return urllib.request.urlopen(req, timeout=120)  # noqa: S310 (https URLs from the catalogue)
+
+
+def read_declared(stream: IO[bytes]) -> dict[str, str]:
+    """The dependencies package/package.json declares, read from a .tgz stream.
+    Stops at package.json, which FHIR packages usually carry first, so the rest
+    of the package is not downloaded."""
+    with tarfile.open(fileobj=stream, mode="r|gz") as tar:
+        for member in tar:
+            if member.name == "package/package.json":
+                f = tar.extractfile(member)
+                if f is None:
+                    break
+                deps = json.load(f).get("dependencies") or {}
+                if not isinstance(deps, dict):
+                    raise c.CatalogueError("package.json dependencies is not an object")
+                return {str(k): str(v) for k, v in deps.items()}
+    raise c.CatalogueError("no package/package.json in the package")
+
+
+class PackageReader:
+    """Declared: reads each smile entry's declared dependencies once, when asked."""
+
+    def __init__(self, data: dict, opener: Opener = open_url, log: Callable[[str], None] | None = None):
+        self.entries = {c.entry_ref(e): e for e in c.smile_entries(data)}
+        self.opener = opener
+        self.log = log or (lambda line: print(line, file=sys.stderr))
+        self.cache: dict[str, dict[str, str]] = {}
+
+    def __call__(self, r: str) -> dict[str, str]:
+        if r not in self.cache:
+            url = dependency_url(self.entries[r], self.log)
+            self.log(f"reading declared dependencies of {r} from {url}")
+            try:
+                with self.opener(url) as stream:
+                    self.cache[r] = read_declared(stream)
+            except Exception as err:  # noqa: BLE001 (any failure here stops the run with its cause)
+                raise SeedError(f"{r}: could not read package.json from {url} ({err})") from err
+        return self.cache[r]
+
+
+# ---------------------------------------------------------------- simplified-multinode.yaml
 
 
 def read_seed(text: str) -> tuple[int, int, list[str]]:
@@ -224,51 +342,158 @@ def render_multinode(text: str, names: list[str]) -> str:
     lines = text.split("\n")
     value = " ".join(SEED_PREFIX + n for n in names)
     lines[line] = f'{" " * indent}{SPEC_KEY}: "{value}"'
-    return "\n".join(lines)
+    out = "\n".join(lines)
+    config = yaml.safe_load(out)["cdrNodes"][NODE]["modules"]["persistence"]["config"]
+    if config.get(SPEC_KEY) != value:
+        raise SeedError(f"{MULTINODE}: the rendered {NODE} {SPEC_KEY} does not read back as written")
+    return out
+
+
+# ---------------------------------------------------------------- values-common.yaml mappedFiles
+
+
+class MappedBlock:
+    """values-common.yaml's top-level mappedFiles, line by line. A package
+    registration is exactly two lines, `<indent>package-<...>.json:` and
+    `<deeper indent>path: <SEEDING>`; every other line is kept as it is.
+    Anything this cannot edit line by line raises SeedError."""
+
+    def __init__(self, text: str):
+        self.lines = text.split("\n")
+        heads = [i for i, x in enumerate(self.lines) if re.fullmatch(r"mappedFiles:[ \t]*(#.*)?", x)]
+        if len(heads) != 1:
+            raise SeedError(f"{VALUES}: expected one top-level `mappedFiles:` line with its entries below it, "
+                            f"found {len(heads)}")
+        self.start = heads[0]
+        end = self.start + 1
+        while end < len(self.lines) and not self._top_level(self.lines[end]):
+            end += 1
+        # Comments and blank lines at column 0 just before the next key lead into it.
+        while end > self.start + 1 and (self.lines[end - 1] == "" or self.lines[end - 1].startswith("#")):
+            end -= 1
+        self.end = end
+        self.items: list[tuple[str | None, list[str]]] = []  # (registered name or None, lines)
+        self.child = self.path_indent = None
+        self._parse()
+
+    @staticmethod
+    def _top_level(line: str) -> bool:
+        return bool(line) and line[0] not in " \t#"
+
+    def _fail(self, i: int, why: str):
+        raise SeedError(f"{VALUES} line {i + 1}: {why}; edit mappedFiles by hand or make it plain "
+                        f"`  package-<...>.json:` + `    path: {SEEDING}` pairs")
+
+    def _parse(self):
+        current = None  # "package" or "other": the key the deeper lines belong to
+        i = self.start + 1
+        while i < self.end:
+            line = self.lines[i]
+            body = line.strip()
+            if not body or body.startswith("#"):
+                self.items.append((None, [line]))
+                i += 1
+                continue
+            lead = line[:len(line) - len(line.lstrip(" \t"))]
+            if "\t" in lead:
+                self._fail(i, "a tab in the indentation")
+            indent = len(lead)
+            if self.child is None:
+                self.child = indent
+            if indent < self.child:
+                self._fail(i, "a line indented less than the mappedFiles entries")
+            if indent > self.child:
+                if current != "other":
+                    self._fail(i, "a package registration with more than its path line")
+                self.items.append((None, [line]))
+                i += 1
+                continue
+            key = re.fullmatch(r"(['\"]?)(package-[^\s:'\"]*\.json)\1:(.*)", body)
+            if not key:
+                current = "other"
+                self.items.append((None, [line]))
+                i += 1
+                continue
+            name, rest = key.group(2), key.group(3).strip()
+            if key.group(1) or not PACKAGE_FILE.fullmatch(name) or (rest and not rest.startswith("#")):
+                self._fail(i, f"{name} is not a plain package registration")
+            nxt = self.lines[i + 1] if i + 1 < self.end else ""
+            m = re.fullmatch(r"( +)path: (\S+)", nxt)
+            if not m or len(m.group(1)) <= indent:
+                self._fail(i, f"{name} is not followed by its `path:` line")
+            if m.group(2) != SEEDING:
+                self._fail(i + 1, f"{name} is mounted at {m.group(2)}, not {SEEDING}")
+            self.path_indent = self.path_indent or len(m.group(1))
+            if name in self.registered():
+                self._fail(i, f"{name} is registered twice")
+            self.items.append((name, [line, nxt]))
+            current = "package"
+            i += 2
+
+    def registered(self) -> list[str]:
+        return [name for name, _ in self.items if name]
+
+    def render(self, names: list[str]) -> str:
+        """Registrations for names: the registered ones keep their lines and places,
+        the others go, and new ones follow the last registration."""
+        child = self.child if self.child is not None else 2
+        path_indent = self.path_indent or child + 2
+        out: list[str] = []
+        insert_at = None
+        for name, lines in self.items:
+            if name is None or name in names:
+                out.extend(lines)
+            if name:
+                insert_at = len(out)
+        registered = self.registered()
+        new = [x for n in names if n not in registered for x in (f"{' ' * child}{n}:", f"{' ' * path_indent}path: {SEEDING}")]
+        at = len(out) if insert_at is None else insert_at
+        out[at:at] = new
+        return "\n".join(self.lines[:self.start + 1] + out + self.lines[self.end:])
 
 
 def render_values(text: str, names: list[str]) -> str:
-    """values-common.yaml with its package mappedFiles: the registered ones still
-    wanted keep their order, new ones follow, and the rest of the block is untouched."""
-    lines = text.split("\n")
+    """values-common.yaml with exactly names registered as package specs, and
+    nothing else in the file changed (checked by parsing both)."""
+    out = MappedBlock(text).render(names)
     try:
-        start = lines.index("mappedFiles:")
-    except ValueError:
-        raise SeedError(f"{VALUES}: no top-level mappedFiles") from None
-    end = start + 1
-    while end < len(lines) and (lines[end] == "" or lines[end][0] in " \t"):
-        end += 1
-    while end > start + 1 and lines[end - 1] == "":
-        end -= 1
-    path_line = f"    path: {SEEDING}"
-    registered, first, keep = [], None, []
-    i = start + 1
-    while i < end:
-        m = re.fullmatch(r"  (package-[^\s:]+\.json):", lines[i])
-        if m:
-            if i + 1 >= end or lines[i + 1] != path_line:
-                raise SeedError(f"{VALUES}: mappedFiles {m.group(1)} is not followed by {path_line.strip()}")
-            registered.append(m.group(1))
-            first = len(keep) if first is None else first
-            i += 2
-            continue
-        keep.append(lines[i])
-        i += 1
-    order = [n for n in registered if n in names] + [n for n in names if n not in registered]
-    block = [x for n in order for x in (f"  {n}:", path_line)]
-    first = len(keep) if first is None else first
-    return "\n".join(lines[:start + 1] + keep[:first] + block + keep[first:] + lines[end:])
+        before = mapped.load_yaml(text, str(VALUES))
+        after = mapped.load_yaml(out, str(VALUES))
+        got = mapped.registered_packages(out)
+    except (mapped.RenderError, yaml.YAMLError) as err:
+        raise SeedError(str(err)) from None
+    if sorted(got) != sorted(names):
+        raise SeedError(f"{VALUES}: the rendered mappedFiles would register {', '.join(sorted(got))}, "
+                        f"not {', '.join(sorted(names))}")
+    for doc, regs in ((before, MappedBlock(text).registered()), (after, got)):
+        doc["mappedFiles"] = {k: v for k, v in (doc.get("mappedFiles") or {}).items() if k not in regs}
+    if before != after:
+        raise SeedError(f"{VALUES}: rendering the package registrations would change something else in the file")
+    return out
 
 
-def generate(data: dict, root: Path, dependencies: Callable[[], Dependencies]) -> list[str]:
-    """Write the seed under root from the catalogue. Returns what changed."""
+# ---------------------------------------------------------------- the files
+
+
+# Repository-relative path -> new content, or None to delete.
+Writes = dict[Path, "str | None"]
+
+
+def render(data: dict, root: Path, declared: Declared,
+           missing: Callable[[list[str]], None] | None = None) -> tuple[Writes, list[str]]:
+    """The seed for the catalogue, rendered from what is under root, in memory.
+    Returns the files that change and a line per change. Writes nothing."""
     want = wanted(data)
     by_name = {name: r for r, (_, name) in want.items()}
     unseeded = [u["file"] for u in data.get("smile_unseeded_files", [])]
     packages_dir = root / PACKAGES
+    writes: Writes = {}
     changes: list[str] = []
 
-    multinode_text = (root / MULTINODE).read_text(encoding="utf-8")
+    def read(rel: Path) -> str:
+        return (root / rel).read_text(encoding="utf-8")
+
+    multinode_text = read(MULTINODE)
     _, _, current = read_seed(multinode_text)
     current_refs = []
     for name in current:
@@ -277,87 +502,128 @@ def generate(data: dict, root: Path, dependencies: Callable[[], Dependencies]) -
         elif name in unseeded:
             raise SeedError(f"{NODE} seeds {name}, which smile_unseeded_files says {NODE} does not seed")
         else:
-            changes.append(f"{NODE} no longer seeds {name} (retired or not in igs.yaml)")
-    seed = [want[r][1] for r in seed_order(data, current_refs, dependencies)]
+            changes.append(f"{NODE} no longer seeds {name} ({leaving(data, name, f'{NODE} seeds')})")
+    seed = [want[r][1] for r in seed_order(data, current_refs, declared, missing)]
     for name in seed:
         if name not in current:
             changes.append(f"{NODE} seeds {name}")
     new_multinode = render_multinode(multinode_text, seed)
+    if new_multinode != multinode_text:
+        writes[MULTINODE] = new_multinode
 
     # Package files: one per wanted entry, the unseeded ones as they are, no others.
     files = [name for _, name in want.values()] + unseeded
     for name in unseeded:
         if not (packages_dir / name).is_file():
             raise SeedError(f"smile_unseeded_files: {PACKAGES / name} does not exist")
-    for name in re.findall(r"classpath:/?config_seeding/(package-[^\s\"']+\.json)", new_multinode):
+    for m in mapped.SEEDED_FILE.finditer(new_multinode):
+        if m.group(1) not in files:
+            raise SeedError(f"{MULTINODE} names {m.group(1)}, which is neither a smile entry nor in "
+                            "smile_unseeded_files; a node would start pointing at a file that is not mounted")
+
+    values_text = read(VALUES)
+    block = MappedBlock(values_text)
+    for name in block.registered():
         if name not in files:
-            raise SeedError(f"{MULTINODE} names {name}, which is neither a smile entry nor in smile_unseeded_files; "
-                            "a node would start pointing at a file that is not mounted")
+            leaving(data, name, f"{VALUES} mounts")
+    new_values = render_values(values_text, files)
+    if new_values != values_text:
+        writes[VALUES] = new_values
+        changes.append(f"updated the mappedFiles in {VALUES}")
+
     for _, (entry, name) in want.items():
         path = packages_dir / name
         text = package_json(entry)
         if not path.exists() or path.read_text(encoding="utf-8") != text:
+            writes[PACKAGES / name] = text
             changes.append(f"wrote {PACKAGES / name}")
-            path.write_text(text, encoding="utf-8")
     for path in sorted(packages_dir.glob("package-*.json")):
         if path.name not in files:
+            # A mounted or seeded file went through leaving() above; this one was neither.
+            writes[PACKAGES / path.name] = None
             changes.append(f"removed {PACKAGES / path.name}")
-            path.unlink()
 
-    if new_multinode != multinode_text:
-        (root / MULTINODE).write_text(new_multinode, encoding="utf-8")
-    values_text = (root / VALUES).read_text(encoding="utf-8")
-    new_values = render_values(values_text, files)
-    if new_values != values_text:
-        changes.append(f"updated the mappedFiles in {VALUES}")
-        (root / VALUES).write_text(new_values, encoding="utf-8")
+    def overlay(rel: str) -> str | None:
+        p = Path(rel)
+        if p in writes:
+            return writes[p]
+        return read(p) if (root / p).exists() else None
 
-    out = root / mapped.OUT.relative_to(mapped.ROOT)
-    before = out.read_text(encoding="utf-8") if out.exists() else ""
-    after = mapped.render(root)
-    if after != before:
-        changes.append(f"rendered {out.relative_to(root)}")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(after, encoding="utf-8")
+    try:
+        after = mapped.render(root, overlay)
+    except mapped.RenderError as err:
+        raise SeedError(f"{MAPPED_OUT}: {err}") from None
+    if after != overlay(str(MAPPED_OUT)):
+        writes[MAPPED_OUT] = after
+        changes.append(f"rendered {MAPPED_OUT}")
+    return writes, changes
+
+
+def write(root: Path, writes: Writes) -> None:
+    """Apply rendered changes, each file replaced whole (a temporary file renamed over it)."""
+    for rel, text in writes.items():
+        path = root / rel
+        if text is None:
+            path.unlink(missing_ok=True)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+
+def generate(data: dict, root: Path, declared: Declared) -> list[str]:
+    """Render the seed from the catalogue, then write it under root. Returns what changed."""
+    writes, changes = render(data, root, declared)
+    write(root, writes)
     return changes
 
 
-# ---------------------------------------------------------------- check
+# ---------------------------------------------------------------- checks
 
 
-def tree_diff(committed: Path, rendered: Path) -> list[str]:
-    """Unified diffs of every file under OWNED that differs between the two roots."""
+def diff(root: Path, writes: Writes) -> list[str]:
+    """Unified diffs of the committed files (a/) against the render (b/)."""
     out: list[str] = []
-    for top in OWNED:
-        names = {p.relative_to(committed) for p in (committed / top).rglob("*") if p.is_file()}
-        names |= {p.relative_to(rendered) for p in (rendered / top).rglob("*") if p.is_file()}
-        for rel in sorted(names):
-            a, b = committed / rel, rendered / rel
-            if a.exists() and b.exists() and filecmp.cmp(a, b, shallow=False):
-                continue
-            old = a.read_text(encoding="utf-8").splitlines(keepends=True) if a.exists() else []
-            new = b.read_text(encoding="utf-8").splitlines(keepends=True) if b.exists() else []
-            out.extend(difflib.unified_diff(old, new, f"a/{rel}", f"b/{rel}"))
-            if not out[-1:] or not out[-1].endswith("\n"):
-                out.append("\n")
+    for rel in sorted(writes):
+        path = root / rel
+        old = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+        new = (writes[rel] or "").splitlines(keepends=True)
+        out.extend(difflib.unified_diff(old, new, f"a/{rel}", f"b/{rel}"))
+        if not out[-1:] or not out[-1].endswith("\n"):
+            out.append("\n")
     return out
 
 
 def check(data: dict, root: Path = REPO_ROOT) -> list[str]:
-    """Render into a copy of root and diff it against root. No network: an entry the
-    seed lacks is reported instead of placed."""
-    def offline() -> Dependencies:
-        seeded = set(read_seed((root / MULTINODE).read_text(encoding="utf-8"))[2])
-        missing = [r for r, (_, name) in wanted(data).items() if name not in seeded]
-        raise SeedError(f"{NODE} does not seed {', '.join(missing)}; run python scripts/smile_seed.py "
+    """Render and diff against root. Offline: an entry the seed lacks is reported
+    instead of placed, and a package's versions out of order in the seed fail
+    the render. Dependency order needs package.json reads: check_deps."""
+    def offline(_: str) -> dict[str, str]:
+        raise AssertionError("unreachable: missing() refuses first")
+
+    def missing(new: list[str]) -> None:
+        raise SeedError(f"{NODE} does not seed {', '.join(new)}; run python scripts/smile_seed.py "
                         "(it reads declared dependencies from packages.fhir.org to place them) and commit the result")
 
-    with tempfile.TemporaryDirectory() as tmp:
-        copy = Path(tmp)
-        for top in OWNED:
-            shutil.copytree(root / top, copy / top)
-        generate(data, copy, offline)
-        return tree_diff(root, copy)
+    writes, _ = render(data, root, offline, missing)
+    return diff(root, writes)
+
+
+def check_deps(data: dict, declared: Declared, root: Path = REPO_ROOT) -> list[str]:
+    """Every seeded entry installs after the seeded entries it declares (network)."""
+    want = wanted(data)
+    by_name = {name: r for r, (_, name) in want.items()}
+    _, _, current = read_seed((root / MULTINODE).read_text(encoding="utf-8"))
+    unknown = [n for n in current if n not in by_name]
+    if unknown:
+        return [f"{NODE} seeds {', '.join(unknown)}, which no smile entry renders; run --check first"]
+    return dependency_order_problems(data, [by_name[n] for n in current], declared)
 
 
 # ---------------------------------------------------------------- main
@@ -365,8 +631,11 @@ def check(data: dict, root: Path = REPO_ROOT) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--check", action="store_true",
-                        help="exit 1 when the committed seed differs from what igs.yaml renders")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true",
+                      help="exit 1 when the committed seed differs from what igs.yaml renders (offline)")
+    mode.add_argument("--check-deps", action="store_true",
+                      help="exit 1 when a seeded entry installs before a dependency it declares (network)")
     args = parser.parse_args(argv)
     try:
         data = c.load_file()
@@ -378,22 +647,31 @@ def main(argv: list[str] | None = None) -> int:
             print("igs.yaml has problems; fix them first (python scripts/ig_catalogue.py --check)", file=sys.stderr)
             return 1
         if args.check:
-            diff = check(data)
-            if diff:
+            found = check(data)
+            if found:
                 print("The Smile seed is out of step with igs.yaml; run python scripts/smile_seed.py and commit "
                       "the result. Committed (a/) against rendered (b/):", file=sys.stderr)
-                sys.stderr.writelines(diff)
+                sys.stderr.writelines(found)
                 return 1
             seeded = read_seed((REPO_ROOT / MULTINODE).read_text(encoding="utf-8"))[2]
             print(f"Smile seed in step with igs.yaml: {NODE} seeds {len(seeded)} packages, "
                   f"{len(data.get('smile_unseeded_files', []))} more mounted unseeded")
             return 0
-        changes = generate(data, REPO_ROOT, lambda: fetch_dependencies(data))
+        if args.check_deps:
+            found = check_deps(data, PackageReader(data))
+            for p in found:
+                print(p, file=sys.stderr)
+            if found:
+                return 1
+            print(f"Smile seed order: each {NODE} seed entry installs after the entries it declares "
+                  f"({len(ORDER_EXCEPTIONS)} recorded exception)")
+            return 0
+        changes = generate(data, REPO_ROOT, PackageReader(data))
         for line in changes:
             print(line)
         print("Smile seed unchanged" if not changes else f"{len(changes)} changes; commit them with igs.yaml")
         return 0
-    except (SeedError, c.CatalogueError, OSError, ValueError) as err:
+    except (SeedError, c.CatalogueError, mapped.RenderError, OSError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
 

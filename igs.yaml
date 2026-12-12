@@ -23,15 +23,19 @@
 #   python scripts/ig_catalogue.py --check       # schema, rules, igs.json in step
 #   python scripts/smile_seed.py --check         # the Smile seed in step
 #   python scripts/ig_catalogue.py --check-deps  # declared dependencies (network)
+#   python scripts/smile_seed.py --check-deps    # Smile seed order (network)
 #
 # The Smile seed is additive: a new smile entry is added beside the older
-# versions and placed after its dependencies, never in place of one. List a
-# package's versions oldest first: the seed installs them in that order, so
-# the newest installs last (ADR 0006). Merging a change to the seed rolls
-# aucore (Argo CD).
+# versions and placed after its dependencies, never in place of one. It
+# leaves the seed only when retired; deleting an entry or dropping its smile
+# target is an error. A package's versions install oldest first (FHIR package
+# version order), so the newest installs last (ADR 0006); list them in that
+# order here too. Merging a change to the seed rolls aucore (Argo CD).
 #
 # Rules CI enforces beyond the schema (scripts/ig_catalogue.py):
 #   - one entry per package and version; every package is named in `packages`
+#   - a package's versions are listed oldest first, in FHIR package version
+#     order (a prerelease such as -ballot1 or -draft before its release)
 #   - a `source` other than registry cannot target inferno-dev or inferno: the
 #     validator resolves IGs from packages.fhir.org (runbook constraint 1,
 #     hl7au/au-fhir-inferno#130)
@@ -50,7 +54,9 @@
 #     planned one before its expected date
 #   - every package aucore seeds (module-config/) is a smile entry with the
 #     same install settings, and the Smile seed is what scripts/smile_seed.py
-#     renders from the smile entries
+#     renders from the smile entries, each seeded entry after the seeded
+#     entries it declares (one recorded exception, ORDER_EXCEPTIONS in the
+#     script)
 #
 # Merging a change that adds an entry opens its IG Release Tracking issue
 # (template 07) automatically (.github/workflows/ig-tracking-issues.yml); an

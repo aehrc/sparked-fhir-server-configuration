@@ -48,7 +48,7 @@
         "additionalProperties": false,
         "required": ["file", "reason"],
         "properties": {
-          "file": {"type": "string", "pattern": "^package-[a-z0-9.-]+\\.json$"},
+          "file": {"type": "string", "pattern": "^package-[A-Za-z0-9.-]+\\.json$"},
           "reason": {"$ref": "#/$defs/text"}
         }
       }
