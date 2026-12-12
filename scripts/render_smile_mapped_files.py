@@ -12,15 +12,22 @@ The bytes must match the source files exactly: a changed trailing newline is a n
 ConfigMap name, a new pod template and a Smile CDR restart. Every write is parsed
 back and compared byte for byte before it is kept.
 
+The package specs mapped are the ones module-config/values-common.yaml registers
+under mappedFiles, which scripts/smile_seed.py writes from igs.yaml; the scripts
+are SCRIPT_FILES below. A package already in the output keeps its place and a new
+one follows the others, so adding a package changes no other entry's position.
+
 Usage:
   python3 scripts/render_smile_mapped_files.py          # write the file
   python3 scripts/render_smile_mapped_files.py --check  # exit 1 if it is stale
 
-To add or remove a mapped file, edit MAPPED_FILES below, run the script and commit
-both. CI (validate-config.yml) runs --check on every pull request.
+To add or remove a package spec, edit igs.yaml and run scripts/smile_seed.py, which
+runs this script. To add or remove a script, edit SCRIPT_FILES, run this script and
+commit both. CI (validate-config.yml) runs --check on every pull request.
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -28,35 +35,35 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "deploy" / "smilecdr" / "mapped-files.yaml"
+VALUES = Path("module-config") / "values-common.yaml"
+PACKAGES = "module-config/packages"
 SEEDING = "/home/smile/smilecdr/classes/config_seeding"
+PACKAGE_FILE = re.compile(r"^package-[^/\s]+\.json$")
 
-# (name in the pod, source file relative to the repository root, mount directory).
-# The order is the order of the output file only; Helm treats mappedFiles as a map.
-MAPPED_FILES = [
-    # Package specifications installed at startup.
-    ("package-international-patient-summary-2.0.1.json", "module-config/packages/package-international-patient-summary-2.0.1.json", SEEDING),
-    ("package-international-patient-summary-2.0.0.json", "module-config/packages/package-international-patient-summary-2.0.0.json", SEEDING),
-    ("package-aucore-2.1.0-draft.json", "module-config/packages/package-aucore-2.1.0-draft.json", SEEDING),
-    ("package-au-base-6.1.1-draft.json", "module-config/packages/package-au-base-6.1.1-draft.json", SEEDING),
-    ("package-au-erequesting-1.0.0.json", "module-config/packages/package-au-erequesting-1.0.0.json", SEEDING),
-    ("package-au-patient-summary-1.0.0.json", "module-config/packages/package-au-patient-summary-1.0.0.json", SEEDING),
-    ("package-au-patient-summary-1.1.0-draft.json", "module-config/packages/package-au-patient-summary-1.1.0-draft.json", SEEDING),
-    ("package-au-base-7.0.0-ballot1.json", "module-config/packages/package-au-base-7.0.0-ballot1.json", SEEDING),
-    ("package-aucore-3.0.0-ballot1.json", "module-config/packages/package-aucore-3.0.0-ballot1.json", SEEDING),
-    ("package-au-base-7.0.0-preview1.json", "module-config/packages/package-au-base-7.0.0-preview1.json", SEEDING),
-    ("package-aucore-3.0.0-preview1.json", "module-config/packages/package-aucore-3.0.0-preview1.json", SEEDING),
-    ("package-hl7-terminology-7.5.0.json", "module-config/packages/package-hl7-terminology-7.5.0.json", SEEDING),
-    ("package-smart-app-launch-2.2.0.json", "module-config/packages/package-smart-app-launch-2.2.0.json", SEEDING),
-    ("package-ipa-1.1.0.json", "module-config/packages/package-ipa-1.1.0.json", SEEDING),
-    ("package-xver-r5-r4-0.1.0.json", "module-config/packages/package-xver-r5-r4-0.1.0.json", SEEDING),
-    ("package-au-base-6.0.0.json", "module-config/packages/package-au-base-6.0.0.json", SEEDING),
-    ("package-aucore-2.0.0.json", "module-config/packages/package-aucore-2.0.0.json", SEEDING),
+# (name in the pod, source file relative to the repository root, mount directory),
+# after the package specs. The order is the order of the output file only; Helm
+# treats mappedFiles as a map.
+SCRIPT_FILES = [
     # SMART post-authorize callback (post_authorize_script.file on smart_auth).
     ("smart-post-authorize.js", "module-config/smart-post-authorize.js", SEEDING),
     # Consent service enforcing the read-only DEFAULT partition (ADR 0001),
     # consent_service.script.file on the aucore fhir_endpoint module.
     ("consent-default-readonly.js", "module-config/consent-default-readonly.js", SEEDING),
 ]
+
+
+def mapped_files(root: Path = ROOT) -> list[tuple[str, str, str]]:
+    """The package specs values-common.yaml registers, in the order the committed
+    output lists them (new ones after, in values-common.yaml order), then SCRIPT_FILES."""
+    values = yaml.safe_load((root / VALUES).read_text(encoding="utf-8")).get("mappedFiles") or {}
+    registered = [name for name, f in values.items()
+                  if PACKAGE_FILE.match(name) and (f or {}).get("path") == SEEDING]
+    out = root / OUT.relative_to(ROOT)
+    listed = list((yaml.safe_load(out.read_text(encoding="utf-8")) or {}).get("mappedFiles") or {}) \
+        if out.exists() else []
+    order = [n for n in listed if n in registered] + [n for n in registered if n not in listed]
+    return [(n, f"{PACKAGES}/{n}", SEEDING) for n in order] + SCRIPT_FILES
+
 
 HEADER = """\
 # GENERATED by scripts/render_smile_mapped_files.py. Do not edit by hand: edit the
@@ -86,22 +93,23 @@ def block_scalar(text: str, indent: str) -> str:
     return yaml.safe_dump(text, default_style='"', width=1 << 20).rstrip("\n").removesuffix("\n...") + "\n"
 
 
-def render() -> str:
+def render(root: Path = ROOT) -> str:
+    files = mapped_files(root)
     out = [HEADER, "mappedFiles:\n"]
-    for name, src, path in MAPPED_FILES:
-        data = (ROOT / src).read_text(encoding="utf-8")
+    for name, src, path in files:
+        data = (root / src).read_text(encoding="utf-8")
         out.append(f"  {name}:\n")
         out.append(f"    path: {path}\n")
         out.append("    data: " + block_scalar(data, "      "))
     text = "".join(out)
     parsed = yaml.safe_load(text)["mappedFiles"]
-    for name, src, path in MAPPED_FILES:
-        want = (ROOT / src).read_bytes()
+    for name, src, path in files:
+        want = (root / src).read_bytes()
         got = parsed[name]["data"].encode("utf-8")
         if got != want or parsed[name]["path"] != path:
             sys.exit(f"render_smile_mapped_files: {name} does not round-trip byte for byte")
-    if len(parsed) != len(MAPPED_FILES):
-        sys.exit("render_smile_mapped_files: duplicate names in MAPPED_FILES")
+    if len(parsed) != len(files):
+        sys.exit("render_smile_mapped_files: duplicate names in the mapped files")
     return text
 
 
@@ -110,6 +118,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="exit 1 if the committed file is stale")
     args = ap.parse_args()
 
+    count = len(mapped_files())
     text = render()
 
     if args.check:
@@ -117,12 +126,12 @@ def main() -> int:
         if current != text:
             print(f"{OUT.relative_to(ROOT)} is stale: run python3 scripts/render_smile_mapped_files.py and commit it", file=sys.stderr)
             return 1
-        print(f"{OUT.relative_to(ROOT)} is up to date ({len(MAPPED_FILES)} files)")
+        print(f"{OUT.relative_to(ROOT)} is up to date ({count} files)")
         return 0
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} ({len(MAPPED_FILES)} files)")
+    print(f"wrote {OUT.relative_to(ROOT)} ({count} files)")
     return 0
 
 
