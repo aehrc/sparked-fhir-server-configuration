@@ -26,6 +26,7 @@ import datetime as dt
 import difflib
 import io
 import json
+import re
 import sys
 import tarfile
 import urllib.error
@@ -129,6 +130,42 @@ def smile_entries(data: dict) -> list[dict]:
     return [e for e in data.get("entries", []) if "smile" in e["targets"] and "retired" not in e]
 
 
+def version_key(version: str) -> tuple:
+    """Sort key for a FHIR package version, MAJOR.MINOR.PATCH[-prerelease] (the
+    schema's pattern). Semantic Versioning precedence: a prerelease (1.0.0-ballot,
+    -draft, -preview1, -snapshot1) sorts before its release, and prereleases
+    compare identifier by identifier, numeric identifiers below text ones. One
+    departure: within an identifier, digit runs compare as numbers, so ballot2
+    sorts before ballot10. Labels compare as text, so ballot < draft < preview."""
+    core, _, pre = version.partition("-")
+    major, minor, patch = (int(x) for x in core.split("."))
+    if not pre:
+        return (major, minor, patch, 1, ())
+    ids = tuple(
+        tuple((0, int(run)) if run.isdigit() else (1, run) for run in _RUNS.findall(ident))
+        for ident in pre.split(".")
+    )
+    return (major, minor, patch, 0, ids)
+
+
+_RUNS = re.compile(r"\d+|\D+")
+
+
+def version_order_problems(entries: list[dict]) -> list[str]:
+    """Each package's versions listed oldest first, in the order the Smile seed
+    installs them (version order, newest last; ADR 0006)."""
+    out = []
+    last: dict[str, str] = {}
+    for e in entries:
+        prev = last.get(e["package"])
+        if prev is not None and version_key(e["version"]) < version_key(prev):
+            out.append(f"{entry_ref(e)}: listed after {prev}, which is newer; list a package's versions "
+                       "oldest first (FHIR package version order)")
+        if prev is None or version_key(e["version"]) > version_key(prev):
+            last[e["package"]] = e["version"]
+    return out
+
+
 # ---------------------------------------------------------------- static checks
 
 
@@ -225,6 +262,7 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
         record = e.get("retired", {}).get("record")
         if record and not record_ok(record):
             out.append(f"{entry_ref(e)}: retired.record {record} is not a file in this repository")
+    out += version_order_problems(entries)
     return out + seed_problems(data, seeded)
 
 

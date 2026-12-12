@@ -125,26 +125,26 @@ class CatalogueTests(unittest.TestCase):
     def test_two_installed_versions_need_an_unversioned_default(self):
         data = small()
         del data["entries"][1]["unversioned_default"]
-        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        data["entries"].insert(1, {"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
         found = problems(data)
         self.assertTrue(any("none is the unversioned_default" in p for p in found), found)
 
     def test_a_stored_only_second_version_needs_no_default(self):
         data = small()
         del data["entries"][1]["unversioned_default"]
-        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"],
+        data["entries"].insert(1, {"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"],
                                 "smile": {"install_mode": "STORE_ONLY"}})
         self.assertEqual(problems(data), [])
 
     def test_the_default_is_kept_newer_than_every_other_installed_version(self):
         data = small()
-        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        data["entries"].insert(1, {"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
         default, others = c.unversioned_defaults(data)["hl7.fhir.au.core"]
         self.assertEqual((default["version"], [o["version"] for o in others]), ("3.0.0-preview1", ["2.0.0"]))
 
     def test_older_versions_are_seeded_before_the_default(self):
         data = small()
-        data["entries"].append({"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
+        data["entries"].insert(1, {"package": "hl7.fhir.au.core", "version": "2.0.0", "targets": ["smile"]})
         seed = lambda *vs: [{"name": "hl7.fhir.au.core", "version": v, "installMode": "STORE_AND_INSTALL",  # noqa: E731
                              "fetchDependencies": False} for v in vs]
         self.assertEqual(problems(data, seed("2.0.0", "3.0.0-preview1")), [])
@@ -154,7 +154,7 @@ class CatalogueTests(unittest.TestCase):
     def test_a_stored_only_default_is_named_in_the_problem(self):
         data = small()
         data["entries"][1]["smile"] = {"install_mode": "STORE_ONLY"}
-        data["entries"] += [{"package": "hl7.fhir.au.core", "version": v, "targets": ["smile"]} for v in ("1.0.0", "2.0.0")]
+        data["entries"][1:1] = [{"package": "hl7.fhir.au.core", "version": v, "targets": ["smile"]} for v in ("1.0.0", "2.0.0")]
         found = problems(data)
         self.assertTrue(any("is not installed (STORE_ONLY)" in p for p in found), found)
 
@@ -244,6 +244,32 @@ class CatalogueTests(unittest.TestCase):
         seeded = c.seeded_packages()
         self.assertIn({"name": "hl7.fhir.au.core", "version": "3.0.0-preview1", "installMode": "STORE_AND_INSTALL",
                        "fetchDependencies": False}, seeded)
+
+
+class VersionOrderTests(unittest.TestCase):
+    def test_versions_sort_in_fhir_package_order(self):
+        ordered = ["0.9.0", "1.0.0-ballot", "1.0.0-ballot1", "1.0.0-ballot2", "1.0.0-ballot10", "1.0.0-draft",
+                   "1.0.0-preview", "1.0.0-preview1", "1.0.0-snapshot1", "1.0.0", "1.0.1", "1.1.0-draft",
+                   "1.10.0", "2.0.0-ballot", "2.0.0"]
+        self.assertEqual(sorted(reversed(ordered), key=c.version_key), ordered)
+
+    def test_a_numeric_prerelease_identifier_sorts_before_a_text_one(self):
+        self.assertLess(c.version_key("1.0.0-1"), c.version_key("1.0.0-alpha"))
+        self.assertLess(c.version_key("1.0.0-alpha"), c.version_key("1.0.0-alpha.1"))
+
+    def test_the_catalogue_lists_each_package_oldest_first(self):
+        self.assertEqual(c.version_order_problems(c.load_file()["entries"]), [])
+
+    def test_a_version_listed_after_a_newer_one_is_refused(self):
+        data = small()
+        data["entries"].append({"package": "hl7.terminology.r4", "version": "7.0.0", "targets": ["tx-dev"]})
+        self.assertIn("hl7.terminology.r4#7.0.0: listed after 7.5.0, which is newer; list a package's versions "
+                      "oldest first (FHIR package version order)", problems(data))
+
+    def test_a_prerelease_listed_after_its_release_is_refused(self):
+        data = small()
+        data["entries"].append({"package": "hl7.terminology.r4", "version": "7.5.0-ballot1", "targets": ["tx-dev"]})
+        self.assertTrue(any("7.5.0-ballot1: listed after 7.5.0" in p for p in problems(data)))
 
 
 class DependencyTests(unittest.TestCase):
