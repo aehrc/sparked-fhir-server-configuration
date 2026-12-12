@@ -91,11 +91,15 @@ def tree():
         root = Path(tmp)
         for top in OWNED:
             shutil.copytree(c.REPO_ROOT / top, root / top)
+        for rel in OWNED_FILES:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(c.REPO_ROOT / rel, root / rel)
         yield root
 
 
-# What the generator writes, relative to the repository root.
+# What the generator writes, relative to the repository root: directories, and files.
 OWNED = (Path("smile") / "module-config", Path("smile") / "deploy")
+OWNED_FILES = (s.TF_FILE,)
 
 
 def tree_diff(committed: Path, rendered: Path) -> str:
@@ -111,6 +115,11 @@ def tree_diff(committed: Path, rendered: Path) -> str:
             old = a.read_text(encoding="utf-8").splitlines(keepends=True) if a.exists() else []
             new = b.read_text(encoding="utf-8").splitlines(keepends=True) if b.exists() else []
             out.extend(difflib.unified_diff(old, new, f"a/{rel}", f"b/{rel}"))
+    for rel in OWNED_FILES:
+        a, b = committed / rel, rendered / rel
+        old = a.read_text(encoding="utf-8").splitlines(keepends=True) if a.exists() else []
+        new = b.read_text(encoding="utf-8").splitlines(keepends=True) if b.exists() else []
+        out.extend(difflib.unified_diff(old, new, f"a/{rel}", f"b/{rel}"))
     return "".join(out)
 
 
@@ -169,6 +178,15 @@ def only_added(old: str, new: str) -> bool:
 
 
 EXAMPLE = {"title": "Example", "smile_file_stem": "example"}
+PS_DRAFT = "hl7.fhir.au.ps#1.1.0-draft"
+PS_FILE_URL = "file:/home/smile/smilecdr/customerlib/hl7.fhir.au.ps-1.1.0-draft.tgz"
+
+
+def unvendored(data: dict) -> dict:
+    """data with AU PS 1.1.0-draft as a planned registry entry, not vendored:
+    as it was before packages.fhir.org had it (#157)."""
+    del entry(data, PS_DRAFT)["vendored_file"]
+    return data
 
 
 class GoldenTests(unittest.TestCase):
@@ -218,11 +236,11 @@ class NewEntryTests(unittest.TestCase):
         e = {"package": "hl7.fhir.au.ps", "version": "1.2.0-draft", "targets": ["smile"],
              "source": "https://example.org/ps/package.tgz"}
         self.assertEqual(json.loads(s.package_json(e))["packageUrl"], "https://example.org/ps/package.tgz")
-        e["smile"] = {"package_url": "file:/home/smile/smilecdr/customerlib/ps.tgz", "install_mode": "STORE_ONLY",
+        e["smile"] = {"package_url": "https://hl7.org.au/fhir/ps/package.tgz", "install_mode": "STORE_ONLY",
                       "fetch_dependencies": True}
         self.assertEqual(s.package_json(e), json.dumps({
             "name": "hl7.fhir.au.ps", "version": "1.2.0-draft", "installMode": "STORE_ONLY",
-            "fetchDependencies": True, "packageUrl": "file:/home/smile/smilecdr/customerlib/ps.tgz"}, indent=2) + "\n")
+            "fetchDependencies": True, "packageUrl": "https://hl7.org.au/fhir/ps/package.tgz"}, indent=2) + "\n")
 
     def test_a_package_without_a_file_stem_is_refused(self):
         data = c.load_file()
@@ -517,13 +535,6 @@ class PackageReaderTests(unittest.TestCase):
                                   "https://hl7.org/fhir/uv/ips/2.0.1/package.tgz",
                                   "https://example.org/ps/package.tgz"])
 
-    def test_a_file_package_url_is_read_from_the_registry_and_says_so(self):
-        reader, opened, logs = self.reader(c.load_file())
-        reader("hl7.fhir.au.ps#1.1.0-draft")
-        self.assertEqual(opened, ["https://packages.fhir.org/hl7.fhir.au.ps/1.1.0-draft"])
-        self.assertTrue(any(line.startswith("note: hl7.fhir.au.ps#1.1.0-draft is seeded from file:/home/smile/")
-                            for line in logs), logs)
-
     def test_an_unreachable_package_stops_an_addition_and_writes_nothing(self):
         data = c.load_file()
         data["entries"].append({"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["smile"]})
@@ -538,8 +549,8 @@ class PackageReaderTests(unittest.TestCase):
 
 
 class NotPublishedYetTests(unittest.TestCase):
-    """#157 again: AU PS 1.1.0-draft is seeded from a file: URL, planned, and
-    packages.fhir.org does not have it yet."""
+    """#157 again: AU PS 1.1.0-draft is planned and packages.fhir.org does
+    not have it yet (as it was before it was vendored)."""
     PS = "https://packages.fhir.org/hl7.fhir.au.ps/1.1.0-draft"
     LISTING = "https://packages.fhir.org/hl7.fhir.au.ps"
 
@@ -547,7 +558,7 @@ class NotPublishedYetTests(unittest.TestCase):
         """Every package readable from the DEPS table but missing; the AU PS
         registry listing has listed versions (None: unreachable)."""
         logs: list[str] = []
-        urls = {s.dependency_url(e, lambda _: None): c.entry_ref(e) for e in c.smile_entries(data)}
+        urls = {s.dependency_url(e): c.entry_ref(e) for e in c.smile_entries(data)}
 
         def opener(url: str):
             if url == self.LISTING:
@@ -560,22 +571,15 @@ class NotPublishedYetTests(unittest.TestCase):
         return s.PackageReader(data, opener, logs.append), logs
 
     def test_a_planned_entry_not_on_the_registry_yet_is_skipped_with_a_note(self):
-        data = c.load_file()
+        data = unvendored(c.load_file())
         reader, logs = self.reader(data, listed=["1.0.0"])
         self.assertEqual(s.check_deps(data, reader), [])
         self.assertEqual(reader.skipped, ["hl7.fhir.au.ps#1.1.0-draft"])
         self.assertIn("note: hl7.fhir.au.ps#1.1.0-draft is planned and not on packages.fhir.org yet; its declared "
                       "dependencies are not checked, and not used to place entries, until it is", logs)
 
-    def test_a_file_url_entry_not_on_the_registry_yet_is_skipped(self):
-        data = c.load_file()
-        del entry(data, "hl7.fhir.au.ps#1.1.0-draft")["planned"]
-        reader, logs = self.reader(data, listed=["1.0.0"])
-        self.assertEqual(s.check_deps(data, reader), [])
-        self.assertTrue(any("is seeded from a file: URL and not on packages.fhir.org yet" in x for x in logs), logs)
-
     def test_it_does_not_block_adding_an_entry(self):
-        data = c.load_file()
+        data = unvendored(c.load_file())
         data["entries"].append({"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["smile"]})
         reader, _ = self.reader(data, listed=["1.0.0"])
         with tree() as root:
@@ -585,29 +589,148 @@ class NotPublishedYetTests(unittest.TestCase):
             self.assertEqual(seed(root), before + ["package-aucore-3.0.0.json"])
 
     def test_a_version_the_registry_lists_still_fails(self):
-        data = c.load_file()
+        data = unvendored(c.load_file())
         reader, _ = self.reader(data, listed=["1.0.0", "1.1.0-draft"])
         with self.assertRaisesRegex(s.SeedError, r"^hl7\.fhir\.au\.ps#1\.1\.0-draft: could not read package\.json "
                                                  r"from https://packages\.fhir\.org/hl7\.fhir\.au\.ps/1\.1\.0-draft"):
             s.check_deps(data, reader)
 
     def test_an_unreachable_registry_still_fails(self):
-        data = c.load_file()
+        data = unvendored(c.load_file())
         reader, _ = self.reader(data, listed=None)
         with self.assertRaisesRegex(s.SeedError, r"hl7\.fhir\.au\.ps#1\.1\.0-draft: could not read"):
             s.check_deps(data, reader)
 
-    def test_a_published_entry_neither_planned_nor_from_a_file_url_still_fails(self):
-        data = c.load_file()
+    def test_a_published_entry_that_is_not_planned_still_fails(self):
+        data = unvendored(c.load_file())
         reader, _ = self.reader(data, listed=["1.0.0"], missing=("https://packages.fhir.org/hl7.fhir.au.ps/1.0.0",))
         with self.assertRaisesRegex(s.SeedError, r"hl7\.fhir\.au\.ps#1\.0\.0: could not read"):
             s.check_deps(data, reader)
 
     def test_an_exception_whose_dependent_is_skipped_is_not_reported_stale(self):
-        data = c.load_file()
+        data = unvendored(c.load_file())
         with mock.patch.dict(s.ORDER_EXCEPTIONS, {("hl7.fhir.au.ps#1.1.0-draft", "hl7.fhir.uv.ips#2.0.1"): "test"}):
             reader, _ = self.reader(data, listed=["1.0.0"])
             self.assertEqual(s.check_deps(data, reader), [])
+
+
+BRANCH = "https://build.fhir.org/ig/hl7au/au-fhir-core/branches/connectathon/package.tgz"
+CI = "hl7.fhir.au.core#3.0.0-ci-build"
+CI_FILE = "hl7.fhir.au.core-3.0.0-ci-build.tgz"
+
+
+def with_branch_build(data: dict) -> dict:
+    """data with an AU Core branch build vendored for smile (ADR 0005, third amendment)."""
+    data["entries"].append({"package": "hl7.fhir.au.core", "version": "3.0.0-ci-build", "source": BRANCH,
+                            "sha256": "a" * 64, "vendored_file": f"ig-packages/{CI_FILE}", "targets": ["smile"]})
+    return data
+
+
+def aucore_sources(root: Path) -> list[dict]:
+    doc = yaml.safe_load((root / s.MULTINODE).read_text(encoding="utf-8"))
+    return doc["cdrNodes"]["aucore"]["copyFiles"]["customerlib"]["sources"]
+
+
+def tf_objects(root: Path) -> dict[str, tuple[str, str]]:
+    """resource name: (key, source) of each aws_s3_object in ig-packages.tf."""
+    text = (root / s.TF_FILE).read_text(encoding="utf-8")
+    return {m[1]: (m[2], m[3]) for m in re.finditer(
+        r'resource "aws_s3_object" "([a-z0-9_]+)" \{\n  bucket = local\.customerlib_bucket\n  key    = "([^"]+)"\n'
+        r'  source = "([^"]+)"\n', text)}
+
+
+class VendoredWiringTests(unittest.TestCase):
+    """A vendored smile entry reaches Smile through the customerlib bucket:
+    smile/terraform/ig-packages.tf uploads it, aucore's copyFiles fetches it,
+    and the seed installs it with a file: packageUrl, all rendered here."""
+
+    def test_the_vendored_au_ps_draft_is_wired_as_158_left_it(self):
+        data = c.load_file()
+        e = entry(data, PS_DRAFT)
+        self.assertEqual(json.loads(s.package_json(e))["packageUrl"], PS_FILE_URL)
+        paths = [x["path"] for x in aucore_sources(c.REPO_ROOT)]
+        self.assertIn("/smile/hl7.fhir.au.ps-1.1.0-draft.tgz", paths)
+        self.assertEqual(tf_objects(c.REPO_ROOT), {"ig_package_hl7_fhir_au_ps_1_1_0_draft": (
+            "smile/hl7.fhir.au.ps-1.1.0-draft.tgz", "../../ig-packages/hl7.fhir.au.ps-1.1.0-draft.tgz")})
+
+    def test_a_new_vendored_entry_gets_its_copy_source_and_terraform_object(self):
+        data = with_branch_build(c.load_file())
+        extra = {CI: DEPS["hl7.fhir.au.core#3.0.0-preview1"]}
+        with tree() as root:
+            before = aucore_sources(root)
+            multinode = (root / s.MULTINODE).read_text(encoding="utf-8")
+            changes = s.generate(data, root, deps(extra))
+            self.assertIn(f"aucore copyFiles fetches /smile/{CI_FILE} into customerlib", changes)
+            self.assertIn(f"rendered {s.TF_FILE}", changes)
+            after = aucore_sources(root)
+            self.assertEqual(after[:-1], before)
+            self.assertEqual(after[-1], {"type": "s3", "bucket": before[0]["bucket"], "path": f"/smile/{CI_FILE}"})
+            # Beyond the seed line, which gains the new spec, only the source's lines are added.
+            self.assertTrue(only_added(s.render_multinode(multinode, seed(root)),
+                                       (root / s.MULTINODE).read_text(encoding="utf-8")))
+            self.assertEqual(tf_objects(root)["ig_package_hl7_fhir_au_core_3_0_0_ci_build"],
+                             (f"smile/{CI_FILE}", f"../../ig-packages/{CI_FILE}"))
+            spec = json.loads((root / s.PACKAGES / "package-aucore-3.0.0-ci-build.json").read_text())
+            self.assertEqual(spec["packageUrl"], f"file:/home/smile/smilecdr/customerlib/{CI_FILE}")
+            self.assertEqual(s.check(data, root), [])
+            self.assertEqual(s.generate(data, root, no_network), [])
+
+    def test_retiring_a_vendored_entry_drops_its_source_and_object(self):
+        data = c.load_file()
+        entry(data, PS_DRAFT)["retired"] = {"reason": "test", "record": "igs.yaml"}
+        with tree() as root:
+            changes = s.generate(data, root, no_network)
+            self.assertIn("aucore copyFiles no longer fetches /smile/hl7.fhir.au.ps-1.1.0-draft.tgz", changes)
+            self.assertNotIn("/smile/hl7.fhir.au.ps-1.1.0-draft.tgz", [x["path"] for x in aucore_sources(root)])
+            self.assertEqual(tf_objects(root), {})
+            self.assertEqual([x["path"] for x in aucore_sources(root)], ["/smile/hapi-aups-generator-1.1.0.jar"])
+            # The rendered file says when to apply such a removal: after the merge.
+            header = (root / s.TF_FILE).read_text(encoding="utf-8")
+            self.assertIn("One that removes an object", header)
+            self.assertIn("apply after merging, once the rolled pod is running", header)
+
+    def test_the_check_fails_when_the_wiring_disagrees_with_igs_yaml(self):
+        data = c.load_file()
+        with tree() as root:
+            path = root / s.MULTINODE
+            text = path.read_text(encoding="utf-8")
+            dropped = text.replace("        - type: s3\n          bucket: examplebucket-fhir-aws\n"
+                                   "          path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz\n", "")
+            self.assertNotEqual(dropped, text)
+            path.write_text(dropped, encoding="utf-8")
+            found = "".join(s.check(data, root))
+            self.assertIn("+          path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz", found)
+            path.write_text(text, encoding="utf-8")
+            tf = root / s.TF_FILE
+            tf.write_text(tf.read_text(encoding="utf-8").replace("1.1.0-draft.tgz\"", "1.1.0-drafty.tgz\""),
+                          encoding="utf-8")
+            self.assertIn(f"b/{s.TF_FILE}", "".join(s.check(data, root)))
+            tf.unlink()
+            self.assertIn(f"b/{s.TF_FILE}", "".join(s.check(data, root)))
+        # A vendored entry the seed lacks is refused offline, like any other.
+        with self.assertRaisesRegex(s.SeedError, "aucore does not seed hl7.fhir.au.core#3.0.0-ci-build"):
+            s.check(with_branch_build(c.load_file()))
+
+    def test_copy_sources_in_two_buckets_are_refused(self):
+        text = (c.REPO_ROOT / s.MULTINODE).read_text(encoding="utf-8")
+        two = text.replace("          bucket: examplebucket-fhir-aws\n          path: /smile/hl7.fhir.au.ps",
+                           "          bucket: elsewhere\n          path: /smile/hl7.fhir.au.ps")
+        self.assertNotEqual(two, text)
+        with self.assertRaisesRegex(s.SeedError, "name 2 buckets"):
+            s.CopySources(two)
+
+    def test_a_vendored_entry_needs_a_copy_files_block_to_join(self):
+        text = "cdrNodes:\n  aucore:\n    name: aucore\n"
+        self.assertEqual(s.CopySources(text).render([]), text)
+        with self.assertRaisesRegex(s.SeedError, "no copyFiles.customerlib.sources"):
+            s.CopySources(text).render([CI_FILE])
+
+    def test_a_vendored_entry_is_read_from_its_committed_file(self):
+        data = c.load_file()
+        opened = []
+        reader = s.PackageReader(data, lambda url: opened.append(url), lambda _: None)
+        self.assertEqual(reader(PS_DRAFT), DEPS[PS_DRAFT])
+        self.assertEqual(opened, [], "no download for a vendored entry")
 
 
 class WriteTests(unittest.TestCase):

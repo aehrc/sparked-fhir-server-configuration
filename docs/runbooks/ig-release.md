@@ -240,10 +240,21 @@ which starts no CI. Closing it declines nothing; to decline a version, add it to
 change what is proposed). For what the watcher cannot see (a package on hl7.org.au but not
 on packages.fhir.org, an older version added on purpose, a package new to the catalogue) a
 requester, or the release lead, raises the IG Release request form instead, and its
-automation opens the same kind of catalogue PR ([step 2.1](#step-2-1)). Steps 0.1 and 0.2
-below are the same change by hand, and the only way for a package from any other site (a
-staging or branch build): the form accepts a source on packages.fhir.org,
-packages2.fhir.org or hl7.org.au only, the hosts aehrc/fhir-ig-feeder downloads from.
+automation opens the same kind of catalogue PR ([step 2.1](#step-2-1)). The form accepts a
+source on packages.fhir.org, packages2.fhir.org or hl7.org.au (the hosts
+aehrc/fhir-ig-feeder downloads from), and a branch build of an `hl7au` IG,
+`https://build.fhir.org/ig/hl7au/<repo>/branches/<branch>/package.tgz`, for `smile` only.
+It pins every package it reads by `sha256`, and commits a branch build's package as
+`ig-packages/<package>-<version>.tgz`, which every target reads in place of the URL (ADR
+0005, third amendment). Before merging a PR that vendors a package for `smile`, apply
+`smile/terraform` from its branch: it uploads the package to the customerlib bucket that
+aucore's `copyFiles` fetches it from, and the merge rolls aucore. A PR that takes a
+vendored package off `smile` (the watcher's move of a version to packages.fhir.org, or a
+retirement) is the other way round: apply `smile/terraform` after the merge, once the
+rolled pod is running, because the pod running before it fetches the object again on any
+restart. staging.hl7.org.au is refused (plain http only); use the https copy on
+hl7.org.au. Steps 0.1 and 0.2 below are the same change by hand; `Validate IG Catalogue`
+refuses a source on any other host there too.
 
 <a id="step-0-1"></a>
 #### 0.1 Notice the publication
@@ -479,7 +490,10 @@ what that guide leaves implicit.
   1. Give each version Smile should carry the `smile` target. The seed settings default
      to install (`STORE_AND_INSTALL`), no dependency fetch, from the registry; set
      `smile.install_mode`, `smile.fetch_dependencies` or `smile.package_url` only to
-     differ. A package new to Smile also needs `smile_file_stem` under `packages`, which
+     differ. A `smile.package_url` is an https URL on packages.fhir.org,
+     packages2.fhir.org, hl7.org.au or hl7.org (never a branch build: vendor it), with
+     `smile.package_sha256`, the sha256 of the bytes it serves, which `--check-deps`
+     holds it to. A package new to Smile also needs `smile_file_stem` under `packages`, which
      names its file `smile/module-config/packages/package-<stem>-<version>.json`. List a
      package's versions oldest first, in FHIR package version order, a release's
      prereleases in the order HL7 AU publishes them (draft, ballot, preview; the
@@ -511,9 +525,8 @@ what that guide leaves implicit.
      A run that adds a smile entry reads every smile entry's `package.json` from
      packages.fhir.org to place the new one (any seeded entry may declare it), so it
      needs the network, and an unreachable package stops it. The exception is an
-     entry packages.fhir.org does not list yet because it is `planned` or seeded from
-     a `file:` URL: it is skipped with a note, as `ig_catalogue.py --check-deps`
-     skips it.
+     entry packages.fhir.org does not list yet because it is `planned`: it is skipped
+     with a note, as `ig_catalogue.py --check-deps` skips it.
 
 - **Verify:** the PR adds `smile/module-config/packages/package-<stem>-<version>.json` beside
   the older versions and adds it to aucore's `startup_installation_specs` after its

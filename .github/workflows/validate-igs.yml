@@ -10,6 +10,10 @@ name: Validate IG Catalogue
 # must be what scripts/smile_seed.py renders from the smile entries, so a
 # catalogue change without its rendered seed fails here, and each seeded
 # entry must install after the seeded entries its package.json declares.
+# Every entry pins its package's sha256; a vendored package (ig-packages/,
+# a branch build's) must match its pin, and aucore's copyFiles and
+# smile/terraform/ig-packages.tf must fetch and upload exactly the vendored
+# packages it seeds (ADR 0005, third amendment).
 # A daily run re-reads the registry, so a planned version that is published,
 # or one past its date and still missing, is checked without a new change.
 # Fix a stale igs.json or seed by re-rendering both:
@@ -23,11 +27,13 @@ on:
       - 'igs.yaml'
       - 'igs.json'
       - 'igs.schema.json'
+      - 'ig-packages/**'
       - 'events/*.yaml'
       - 'smile/module-config/simplified-multinode.yaml'
       - 'smile/module-config/values-common.yaml'
       - 'smile/module-config/packages/**'
       - 'smile/deploy/mapped-files.yaml'
+      - 'smile/terraform/ig-packages.tf'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
       - 'scripts/smile_seed.py'
@@ -38,6 +44,9 @@ on:
       - 'scripts/test_restore_unversioned_defaults.py'
       - 'scripts/ig_watch.py'
       - 'scripts/test_ig_watch.py'
+      - 'scripts/ig_request.py'
+      - 'scripts/test_ig_request.py'
+      - 'scripts/backfill_sha256.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   push:
@@ -47,11 +56,13 @@ on:
       - 'igs.yaml'
       - 'igs.json'
       - 'igs.schema.json'
+      - 'ig-packages/**'
       - 'events/*.yaml'
       - 'smile/module-config/simplified-multinode.yaml'
       - 'smile/module-config/values-common.yaml'
       - 'smile/module-config/packages/**'
       - 'smile/deploy/mapped-files.yaml'
+      - 'smile/terraform/ig-packages.tf'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
       - 'scripts/smile_seed.py'
@@ -62,6 +73,9 @@ on:
       - 'scripts/test_restore_unversioned_defaults.py'
       - 'scripts/ig_watch.py'
       - 'scripts/test_ig_watch.py'
+      - 'scripts/ig_request.py'
+      - 'scripts/test_ig_request.py'
+      - 'scripts/backfill_sha256.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   schedule:
@@ -95,6 +109,9 @@ jobs:
 
       - name: Test the version watcher
         run: python scripts/test_ig_watch.py
+
+      - name: Test the IG Release request automation
+        run: python scripts/test_ig_request.py
 
       - name: Test the unversioned-default restore
         run: python scripts/test_restore_unversioned_defaults.py

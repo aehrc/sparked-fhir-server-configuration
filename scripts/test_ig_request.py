@@ -7,15 +7,22 @@ the Smile seed render is replaced by a recorder."""
 from __future__ import annotations
 
 import datetime as dt
+import gzip
+import hashlib
+import http.server
 import io
 import json
 import re
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -41,15 +48,16 @@ provided_by_smile:
 
 entries:
   # ---------------------------------------------------------------- AU Core
-  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, targets: [smile, tx-dev]}
   # The default; this comment stays with it.
   - package: hl7.fhir.au.core
     version: 3.0.0-preview1
+    sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     targets: [smile, tx-dev, inferno-dev, inferno]
     unversioned_default: true
 
   # ---------------------------------------------------------------- AU PS
-  - {package: hl7.fhir.au.ps, version: 1.0.0, targets: [tx-dev]}
+  - {package: hl7.fhir.au.ps, version: 1.0.0, sha256: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc, targets: [tx-dev]}
 
 # Trailing comment.
 dependency_overrides: []
@@ -60,13 +68,18 @@ def tgz(name: str, version: str, dependencies: dict[str, str] | None = None, tit
     manifest = {"name": name, "version": version, "dependencies": dependencies or {"hl7.fhir.r4.core": "4.0.1"}}
     if title is not None:
         manifest["title"] = title
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        body = json.dumps(manifest).encode()
-        info = tarfile.TarInfo("package/package.json")
-        info.size = len(body)
-        tar.addfile(info, io.BytesIO(body))
-    return buf.getvalue()
+    raw = io.BytesIO()
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:  # the same bytes each time
+        with tarfile.open(fileobj=gz, mode="w") as tar:
+            body = json.dumps(manifest).encode()
+            info = tarfile.TarInfo("package/package.json")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    return raw.getvalue()
+
+
+def sha(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
 
 
 class Packages:
@@ -103,8 +116,9 @@ class SeedRecorder:
     def __init__(self):
         self.calls: list[dict] = []
 
-    def __call__(self, data: dict):
+    def __call__(self, data: dict, files: dict):
         self.calls.append(data)
+        self.files = files
         return {q.smile_seed.PACKAGES / "package-x.json": "{}\n"}, ["aucore seeds package-x.json"]
 
 
@@ -174,10 +188,11 @@ class SourcePolicyTests(unittest.TestCase):
                     "https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz",
                     "https://HL7.org.au/fhir/ps/0.4.0-draft/package.tgz"):
             self.assertIsNone(q.source_problem(url), url)
-            request(source=url)
+            request(source=url, version="0.4.0-draft")
 
     def test_other_hosts_schemes_ports_and_credentials_are_refused(self):
         for url in ("https://build.fhir.org/ig/x/package.tgz", "https://staging.hl7.org.au/x.tgz",
+                    "https://build.fhir.org/ig/HL7/fhir-ips/branches/master/package.tgz",
                     "https://hl7.org.au.example.com/x.tgz", "http://hl7.org.au/x.tgz",
                     "https://hl7.org.au:8443/x.tgz", "https://user:pw@hl7.org.au/x.tgz",
                     "https://hl7.org.au/x .tgz", "ftp://hl7.org.au/x.tgz", "hl7.org.au/x.tgz"):
@@ -206,8 +221,10 @@ class BuildTests(unittest.TestCase):
         lines = change.text.splitlines()
         self.assertIn("# A comment that must survive.", change.text)
         self.assertIn("# Trailing comment.", change.text)
-        new = lines.index("  - {package: hl7.fhir.au.core, version: 2.1.0-draft, targets: [tx-dev]}")
-        self.assertEqual(lines[new - 1], "  - {package: hl7.fhir.au.core, version: 2.0.0, targets: [smile, tx-dev]}")
+        pin = change.entry["sha256"]
+        new = lines.index(f"  - {{package: hl7.fhir.au.core, version: 2.1.0-draft, sha256: {pin}, targets: [tx-dev]}}")
+        self.assertEqual(lines[new - 1],
+                         "  - {package: hl7.fhir.au.core, version: 2.0.0, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, targets: [smile, tx-dev]}")
         self.assertEqual(lines[new + 1], "  # The default; this comment stays with it.")
         self.assertEqual([e["version"] for e in change.data["entries"] if e["package"] == "hl7.fhir.au.core"],
                          ["2.0.0", "2.1.0-draft", "3.0.0-preview1"])
@@ -268,11 +285,16 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(all(not u.startswith(c.REGISTRY) for u in packages.urls), "the registry is not asked")
 
     def test_a_source_package_must_be_the_one_requested(self):
-        url = "https://hl7.org.au/fhir/ps/1.1.0-draft/package.tgz"
+        url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
         packages = Packages(sources={url: tgz("hl7.fhir.au.ps", "1.1.0-draft")})
         reasons = refusal(build, request(package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
                                          source=url), packages=packages)
         self.assertTrue(any("not the hl7.fhir.au.ps#1.2.0-ballot requested" in r for r in reasons), reasons)
+
+    def test_a_source_on_hl7_org_au_must_name_the_version(self):
+        reasons = refusal(request, package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"],
+                          source="https://hl7.org.au/fhir/ps/package.tgz")
+        self.assertTrue(any("does not name version 1.2.0-ballot as a path segment" in r for r in reasons), reasons)
 
     def test_a_source_entry_cannot_target_inferno(self):
         url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
@@ -344,10 +366,185 @@ class BuildTests(unittest.TestCase):
             c.package_manifest(buf.getvalue())
 
     def test_a_seed_that_does_not_render_is_refused(self):
-        def fails(_):
+        def fails(*_):
             raise q.smile_seed.SeedError("cannot be placed")
         self.assertTrue(refusal(build, request(version="3.0.0", targets=["smile"], unversioned_default=True),
                                 seed=fails))
+
+
+BRANCH = "https://build.fhir.org/ig/hl7au/au-fhir-core/branches/connectathon/package.tgz"
+
+
+class Response:
+    """A urlopen response from memory, read in chunks."""
+
+    def __init__(self, body: bytes, length: str | None = None):
+        self.stream = io.BytesIO(body)
+        self.headers = {"Content-Length": length} if length is not None else {}
+        self.reads = 0
+
+    def read(self, n=-1):
+        self.reads += 1
+        return self.stream.read(n)
+
+
+class PinAndVendorTests(unittest.TestCase):
+    """ADR 0005, third amendment: form 01 pins every package it reads and
+    vendors a branch build, for smile only."""
+
+    def branch(self, **fields) -> q.Change:
+        body = tgz("hl7.fhir.au.core", "3.0.0-ci-build")
+        self.body = body
+        self.seed = SeedRecorder()
+        fields = {"version": "3.0.0-ci-build", "targets": ["smile"], "source": BRANCH, **fields}
+        return build(request(**fields), packages=Packages(sources={BRANCH: body}), seed=self.seed)
+
+    def test_a_registry_version_is_pinned_to_the_bytes_read(self):
+        change = build(request(version="2.1.0-draft", targets=["tx-dev"]))
+        self.assertEqual(change.entry["sha256"], sha(tgz("hl7.fhir.au.core", "2.1.0-draft")))
+        self.assertNotIn("vendored_file", change.entry)
+        self.assertEqual(change.files, {})
+
+    def test_an_hl7_org_au_source_is_pinned_not_vendored(self):
+        url = "https://hl7.org.au/fhir/ps/1.2.0-ballot/package.tgz"
+        body = tgz("hl7.fhir.au.ps", "1.2.0-ballot")
+        change = build(request(package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["tx-dev"], source=url),
+                       packages=Packages(sources={url: body}))
+        self.assertEqual(change.entry["sha256"], sha(body))
+        self.assertNotIn("vendored_file", change.entry)
+
+    def test_a_planned_version_not_published_has_no_pin_yet(self):
+        change = build(request(version="9.0.0", targets=["tx-dev"], planned="2027-01-31"))
+        self.assertNotIn("sha256", change.entry)
+
+    def test_a_branch_build_is_vendored_with_its_pin(self):
+        change = self.branch()
+        rel = "ig-packages/hl7.fhir.au.core-3.0.0-ci-build.tgz"
+        self.assertEqual(list(change.entry)[:5], ["package", "version", "source", "sha256", "vendored_file"])
+        self.assertEqual(change.entry["sha256"], sha(self.body))
+        self.assertEqual(change.entry["vendored_file"], rel)
+        self.assertEqual(change.files, {rel: self.body})
+        self.assertEqual(self.seed.files, {rel: self.body}, "the seed render sees the file before it is written")
+        self.assertIn(rel, q.changed_paths(change))
+        self.assertEqual(c.problems(change.data, seeded=[], files=change.files), [])
+        body = q.pr_body(change, q.changed_paths(change), Packages(sources={BRANCH: self.body}))
+        self.assertIn(f"- sha256: `{sha(self.body)}`", body)
+        self.assertIn(f"- Vendored: `{rel}`, committed in this PR", body)
+        self.assertIn("**Apply `smile/terraform` from this branch before merging.**", body)
+        with tempfile.TemporaryDirectory() as tmp:
+            q.write(change, Path(tmp))
+            self.assertEqual((Path(tmp) / rel).read_bytes(), self.body)
+
+    def test_the_note_on_a_later_build_matches_the_refusal(self):
+        # The note says what happens to a later build of the vendored version:
+        # a new request for it is refused, as for any version igs.yaml holds.
+        change = self.branch()
+        note = next(n for n in change.notes if n.startswith("The package is vendored"))
+        self.assertIn("is not taken by a new request, which refuses a version igs.yaml holds", note)
+        with mock.patch.object(c, "vendored_bytes", lambda e, files=None: self.body):
+            reasons = refusal(build, request(version="3.0.0-ci-build", targets=["smile"], source=BRANCH),
+                              text=change.text, packages=Packages(sources={BRANCH: self.body}))
+        self.assertTrue(any("is already in igs.yaml" in r for r in reasons), reasons)
+
+    def test_a_branch_build_may_not_target_tx_dev(self):
+        reasons = refusal(request, version="3.0.0-ci-build", targets=["smile", "tx-dev"], source=BRANCH)
+        self.assertTrue(any("A branch build may target smile only, not tx-dev" in r for r in reasons), reasons)
+        reasons = refusal(request, version="3.0.0-ci-build", targets=["tx-dev"], source=BRANCH)
+        self.assertTrue(any("not tx-dev" in r for r in reasons), reasons)
+
+    def test_only_hl7au_branch_builds_are_accepted(self):
+        for url in (BRANCH.replace("/hl7au/", "/HL7/"), BRANCH.replace("/hl7au/", "/someone/")):
+            reasons = refusal(request, version="3.0.0-ci-build", targets=["smile"], source=url)
+            self.assertTrue(any("only branch builds of hl7au are accepted" in r for r in reasons), reasons)
+
+    def test_staging_is_refused_with_the_https_copies_named(self):
+        for url in ("http://staging.hl7.org.au/fhir/ps/1.1.0-draft/package.tgz",
+                    "https://staging.hl7.org.au/fhir/ps/1.1.0-draft/package.tgz"):
+            reasons = refusal(request, package="hl7.fhir.au.ps", version="1.2.0-ballot", targets=["smile"],
+                              source=url)
+            self.assertTrue(any("serves plain http only" in r and "https://hl7.org.au/fhir/" in r
+                                and "packages.fhir.org" in r for r in reasons), reasons)
+
+    def test_a_branch_build_is_not_redirected_off_its_host(self):
+        handler = q._SourceRedirects()
+        req = urllib.request.Request(BRANCH)
+        with self.assertRaisesRegex(urllib.error.URLError, "leaves build.fhir.org"):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://hl7.org.au/fhir/ps/package.tgz")
+        with self.assertRaisesRegex(urllib.error.URLError, "branch build URL"):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://build.fhir.org/ig/hl7au/x/package.tgz")
+        # Not to another branch or repository either: the entry records the URL requested.
+        moved = BRANCH.replace("connectathon", "connectathon-2")
+        with self.assertRaisesRegex(urllib.error.URLError, "never by a redirect"):
+            handler.redirect_request(req, None, 302, "Found", {}, moved)
+
+    def test_no_redirect_leads_onto_a_branch_build(self):
+        # The size cap and the vendoring follow the URL requested, so a redirect
+        # from an allowed host onto build.fhir.org would bring in an unvendored
+        # branch build under the 200 MiB cap.
+        handler = q._SourceRedirects()
+        for start in ("https://hl7.org.au/fhir/core/3.0.0/package.tgz",
+                      "https://packages.fhir.org/hl7.fhir.au.core/3.0.0"):
+            req = urllib.request.Request(start)
+            with self.assertRaisesRegex(urllib.error.URLError, "never by a redirect"):
+                handler.redirect_request(req, None, 302, "Found", {}, BRANCH)
+        req = urllib.request.Request("https://packages.fhir.org/hl7.fhir.au.core/3.0.0")
+        moved = "https://packages2.fhir.org/packages/hl7.fhir.au.core/3.0.0"
+        self.assertEqual(handler.redirect_request(req, None, 302, "Found", {}, moved).full_url, moved)
+
+    def test_a_download_past_the_cap_is_refused_as_it_streams(self):
+        resp = Response(b"x" * (q.CHUNK * 3))
+        with self.assertRaisesRegex(c.CatalogueError, "larger than"):
+            q.read_capped(resp, q.CHUNK * 2)
+        self.assertLessEqual(resp.reads, 3, "stops reading once past the cap")
+        self.assertEqual(q.read_capped(Response(b"x" * 10), 10), b"x" * 10)
+
+    def test_an_announced_length_past_the_cap_is_refused_before_reading(self):
+        resp = Response(b"x", length=str(c.VENDOR_MAX_BYTES + 1))
+        with self.assertRaisesRegex(c.CatalogueError, "Content-Length"):
+            q.read_capped(resp, c.VENDOR_MAX_BYTES)
+        self.assertEqual(resp.reads, 0)
+
+    def test_a_download_that_takes_too_long_is_refused(self):
+        clock = iter([0.0, 1.0, q.DOWNLOAD_SECONDS + 1])
+        with mock.patch.object(q.time, "monotonic", lambda: next(clock)):
+            with self.assertRaisesRegex(c.CatalogueError, "took longer than"):
+                q.read_capped(Response(b"x" * (q.CHUNK * 3)), c.VENDOR_MAX_BYTES)
+
+    def test_a_server_that_sends_a_byte_at_a_time_is_stopped_at_the_deadline(self):
+        # A real socket: a read of a whole chunk would wait for the chunk (or
+        # the end), however slowly it arrives, before the clock is looked at.
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b"x")
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        start = time.monotonic()
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/", timeout=10) as resp:
+            with self.assertRaisesRegex(c.CatalogueError, "took longer than 0.3 seconds"):
+                q.read_capped(resp, c.VENDOR_MAX_BYTES, seconds=0.3)
+        self.assertLess(time.monotonic() - start, 2.0, "the 5 second drip was not read to its end")
+
+    def test_a_branch_build_over_the_vendoring_cap_is_refused(self):
+        big = tgz("hl7.fhir.au.core", "3.0.0-ci-build")
+        with mock.patch.object(c, "VENDOR_MAX_BYTES", len(big) - 1):
+            reasons = refusal(build, request(version="3.0.0-ci-build", targets=["smile"], source=BRANCH),
+                              packages=Packages(sources={BRANCH: big}))
+        self.assertTrue(any("the most a vendored package may be" in r for r in reasons), reasons)
 
 
 class FetchTests(unittest.TestCase):
@@ -357,11 +554,19 @@ class FetchTests(unittest.TestCase):
     def setUp(self):
         self.calls: list[tuple[str, str]] = []
         self.saved = q.source_get, c.http_get
-        q.source_get = lambda url: self.calls.append(("source_get", url)) or b"x"
+        q.source_get = lambda url, limit=c.MAX_PACKAGE_BYTES: self.calls.append(("source_get", url)) or b"x"
         c.http_get = lambda url: self.calls.append(("http_get", url)) or b"x"
 
     def tearDown(self):
         q.source_get, c.http_get = self.saved
+
+    def test_a_branch_build_is_read_with_the_vendoring_cap(self):
+        limits = []
+        q.source_get = lambda url, limit=c.MAX_PACKAGE_BYTES: limits.append((url, limit)) or b"x"
+        q.package_get(BRANCH)(BRANCH)
+        q.package_get("https://hl7.org.au/fhir/ps/package.tgz")("https://hl7.org.au/fhir/ps/package.tgz")
+        self.assertEqual(limits, [(BRANCH, c.VENDOR_MAX_BYTES),
+                                  ("https://hl7.org.au/fhir/ps/package.tgz", c.MAX_PACKAGE_BYTES)])
 
     def test_a_registry_source_goes_through_the_source_policy(self):
         source = "https://packages.fhir.org/hl7.fhir.au.ps/1.1.0-draft"

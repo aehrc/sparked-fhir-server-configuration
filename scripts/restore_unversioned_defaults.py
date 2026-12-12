@@ -200,7 +200,9 @@ def canonicals(tgz: bytes, package: str) -> list[Canonical]:
 
 
 def package_canonicals(entry: dict, fetch: Callable[[str], bytes]) -> list[Canonical]:
-    return canonicals(fetch(cat.package_url(entry)), cat.entry_ref(entry))
+    """The canonicals of the package Smile installs for the entry: its
+    committed file when vendored, else the download held to its pin."""
+    return canonicals(cat.package_bytes(entry, fetch), cat.entry_ref(entry))
 
 
 # ---------------------------------------------------------------- server side
