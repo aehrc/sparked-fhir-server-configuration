@@ -14,13 +14,13 @@ It does four things atomically for one package:
      so the naming stays consistent and matched by package id, not by the
      issue's display name. For a brand new package it derives the name from the
      IG display name.
-  2. Writes module-config/packages/<file>.json (including packageUrl when a
+  2. Writes smile/module-config/packages/<file>.json (including packageUrl when a
      custom URL is supplied).
   3. Updates simplified-multinode.yaml for each target node, replacing any
      existing version of the same package id in place (see
      update_node_packages.update_node_package_in_file).
   4. Cleans up any package file that is now referenced by no node: deletes the
-     file and removes its entries from values-common.yaml and terraform/main.tf.
+     file and removes its entries from values-common.yaml and smile/terraform/main.tf.
      Then registers the new file in those two files if not already present.
 
 Usage:
@@ -182,10 +182,10 @@ def main() -> int:
                    choices=['STORE_ONLY', 'STORE_AND_INSTALL'])
     p.add_argument('--fetch-dependencies', default='false')
     p.add_argument('--package-url', default='')
-    p.add_argument('--config-file', type=Path, default=Path('module-config/simplified-multinode.yaml'))
-    p.add_argument('--values-file', type=Path, default=Path('module-config/values-common.yaml'))
-    p.add_argument('--terraform-file', type=Path, default=Path('terraform/main.tf'))
-    p.add_argument('--packages-dir', type=Path, default=Path('module-config/packages'))
+    p.add_argument('--config-file', type=Path, default=Path('smile/module-config/simplified-multinode.yaml'))
+    p.add_argument('--values-file', type=Path, default=Path('smile/module-config/values-common.yaml'))
+    p.add_argument('--terraform-file', type=Path, default=Path('smile/terraform/main.tf'))
+    p.add_argument('--packages-dir', type=Path, default=Path('smile/module-config/packages'))
     p.add_argument('--github-output', type=Path, default=None,
                    help='Optional path to write key=value outputs (e.g. $GITHUB_OUTPUT)')
     args = p.parse_args()

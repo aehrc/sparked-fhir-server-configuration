@@ -5,8 +5,8 @@ name: Validate IG Catalogue
 # package outside packages.fhir.org cannot target Inferno), igs.json rendered
 # in step, and every smile entry's declared dependencies (read from its
 # package.json) served, provided by Smile or covered by an override. The
-# Smile seed (module-config/packages, aucore's startup_installation_specs,
-# the values-common.yaml mappedFiles and deploy/smilecdr/mapped-files.yaml)
+# Smile seed (smile/module-config/packages, aucore's startup_installation_specs,
+# the values-common.yaml mappedFiles and smile/deploy/mapped-files.yaml)
 # must be what scripts/smile_seed.py renders from the smile entries, so a
 # catalogue change without its rendered seed fails here, and each seeded
 # entry must install after the seeded entries its package.json declares.
@@ -24,10 +24,10 @@ on:
       - 'igs.json'
       - 'igs.schema.json'
       - 'events/*.yaml'
-      - 'module-config/simplified-multinode.yaml'
-      - 'module-config/values-common.yaml'
-      - 'module-config/packages/**'
-      - 'deploy/smilecdr/mapped-files.yaml'
+      - 'smile/module-config/simplified-multinode.yaml'
+      - 'smile/module-config/values-common.yaml'
+      - 'smile/module-config/packages/**'
+      - 'smile/deploy/mapped-files.yaml'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
       - 'scripts/smile_seed.py'
@@ -48,10 +48,10 @@ on:
       - 'igs.json'
       - 'igs.schema.json'
       - 'events/*.yaml'
-      - 'module-config/simplified-multinode.yaml'
-      - 'module-config/values-common.yaml'
-      - 'module-config/packages/**'
-      - 'deploy/smilecdr/mapped-files.yaml'
+      - 'smile/module-config/simplified-multinode.yaml'
+      - 'smile/module-config/values-common.yaml'
+      - 'smile/module-config/packages/**'
+      - 'smile/deploy/mapped-files.yaml'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
       - 'scripts/smile_seed.py'

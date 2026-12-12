@@ -3,11 +3,11 @@ name: Validate Configuration
 on:
   pull_request:
     paths:
-      - 'deploy/**'
+      - 'smile/deploy/**'
       - 'scripts/render_smile_mapped_files.py'
       - 'scripts/smile_argo_check.py'
-      - 'module-config/**'
-      - 'terraform/**'
+      - 'smile/module-config/**'
+      - 'smile/terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
       - 'scripts/issue_field_checks.js'
@@ -22,11 +22,11 @@ on:
     branches:
       - main
     paths:
-      - 'deploy/**'
+      - 'smile/deploy/**'
       - 'scripts/render_smile_mapped_files.py'
       - 'scripts/smile_argo_check.py'
-      - 'module-config/**'
-      - 'terraform/**'
+      - 'smile/module-config/**'
+      - 'smile/terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
       - 'scripts/issue_field_checks.js'
@@ -56,7 +56,7 @@ jobs:
 
       - name: Validate YAML files
         run: |
-          yamllint -d "{extends: default, rules: {line-length: {max: 200}, indentation: {spaces: 2}}}" module-config/*.yaml || true
+          yamllint -d "{extends: default, rules: {line-length: {max: 200}, indentation: {spaces: 2}}}" smile/module-config/*.yaml || true
           echo "✅ YAML syntax validation complete"
 
       - name: SMART user script tests
@@ -70,13 +70,13 @@ jobs:
         run: python3 scripts/test_register_smart_client.py
 
       - name: Smile CDR mapped files are rendered and current
-        # deploy/smilecdr/mapped-files.yaml is what the Argo CD Application
+        # smile/deploy/mapped-files.yaml is what the Argo CD Application
         # smilecdr reads; its bytes are hashed into ConfigMap names, so a stale
         # copy would either miss a change or roll Smile on an unrelated sync.
         run: python3 scripts/render_smile_mapped_files.py --check
 
       - name: Smile CDR module and chart versions are paired
-        # The sdh-deps module ref and helm_chart_version in terraform/main.tf
+        # The sdh-deps module ref and helm_chart_version in smile/terraform/main.tf
         # name the same release. aehrc/sparked-argo checks its Application's
         # chart version against this file on its own pull requests.
         run: python3 scripts/smile_argo_check.py pairing
@@ -85,7 +85,7 @@ jobs:
         run: |
           echo "Checking for common configuration issues..."
 
-          # Every module-config file referenced by terraform/main.tf must exist.
+          # Every module-config file referenced by smile/terraform/main.tf must exist.
           # Covers the package specs and the scripts mapped into config_seeding
           # (smart-post-authorize.js, consent-default-readonly.js): a module that
           # points at a missing script file fails at module startup, not at apply.
@@ -94,7 +94,7 @@ jobs:
           # its exit only leaves the subshell and the step still passes.
           echo "📦 Verifying module-config file references..."
           missing=0
-          for filepath in $(grep -oE '\.\./module-config/[A-Za-z0-9._/-]+' terraform/main.tf | sed 's|\.\./||' | sort -u); do
+          for filepath in $(grep -oE '\.\./module-config/[A-Za-z0-9._/-]+' smile/terraform/main.tf | sed 's|\.\./|smile/|' | sort -u); do
             if [ -f "$filepath" ]; then
               echo "  ✅ Found: $filepath"
             else
@@ -105,12 +105,12 @@ jobs:
 
           # Every script referenced by a consent_service.script.file or
           # post_authorize_script.file classpath must also be a mapped file
-          # (deploy/smilecdr/mapped-files.yaml, from
+          # (smile/deploy/mapped-files.yaml, from
           # scripts/render_smile_mapped_files.py), or the node boots pointing at
           # a file that is not there.
           echo "📜 Verifying config_seeding script references..."
-          for script in $(grep -hoE 'classpath:/?config_seeding/[A-Za-z0-9._-]+\.js([^a-z]|$)' module-config/*.yaml | sed -e 's|.*/||' -e 's|\.js.*|.js|' | sort -u); do
-            if grep -qF "  $script:" deploy/smilecdr/mapped-files.yaml; then
+          for script in $(grep -hoE 'classpath:/?config_seeding/[A-Za-z0-9._-]+\.js([^a-z]|$)' smile/module-config/*.yaml | sed -e 's|.*/||' -e 's|\.js.*|.js|' | sort -u); do
+            if grep -qF "  $script:" smile/deploy/mapped-files.yaml; then
               echo "  ✅ Mapped: $script"
             else
               echo "  ❌ Referenced in module config but not in scripts/render_smile_mapped_files.py: $script"
@@ -167,7 +167,7 @@ jobs:
       image: debian:bookworm-slim
     defaults:
       run:
-        working-directory: terraform
+        working-directory: smile/terraform
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -208,7 +208,7 @@ jobs:
       - name: Validate JSON syntax
         run: |
           echo "Validating package JSON files..."
-          find module-config/packages -name "*.json" -type f | while read file; do
+          find smile/module-config/packages -name "*.json" -type f | while read file; do
             echo "Checking $file..."
             if jq empty "$file" 2>/dev/null; then
               echo "  ✅ Valid JSON: $file"
@@ -221,7 +221,7 @@ jobs:
       - name: Check package structure
         run: |
           echo "Checking package file structure..."
-          find module-config/packages -name "package-*.json" -type f | while read file; do
+          find smile/module-config/packages -name "package-*.json" -type f | while read file; do
             # Check for required fields
             if jq -e '.name and .version' "$file" >/dev/null 2>&1; then
               name=$(jq -r '.name' "$file")

@@ -13,14 +13,14 @@ node, for different reasons, and the split is easy to get wrong.
 
 Seeded from here:
 
-- `module-config/platypus-clients.json` — the `platypus-health` SMART client.
-- `module-config/platypus-users.json` — the `platypus-demo-patient` user.
+- `smile/module-config/platypus-clients.json`: the `platypus-health` SMART client.
+- `smile/module-config/platypus-users.json`: the `platypus-demo-patient` user.
 
 ```bash
 python scripts/register_smart_client.py --bulk \
-  --clients-file module-config/platypus-clients.json --node aucore
+  --clients-file smile/module-config/platypus-clients.json --node aucore
 python scripts/manage_smart_users.py --bulk \
-  --users-file module-config/platypus-users.json --node aucore
+  --users-file smile/module-config/platypus-users.json --node aucore
 ```
 
 Both are idempotent: run them against the live node and existing records are

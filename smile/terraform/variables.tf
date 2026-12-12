@@ -94,7 +94,7 @@ variable "token_signing_secret_name" {
     start smart_auth at all: openid.signing.keystore_id names a keystore that
     nothing in this repository creates. Setting it also requires the matching
     secrets.tokenSigningKeystore mount in an overlay (see
-    module-config/values-sparkey.yaml).
+    smile/module-config/values-sparkey.yaml).
   EOT
   default     = null
 }

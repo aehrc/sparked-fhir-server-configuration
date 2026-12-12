@@ -88,7 +88,7 @@ The system automatically:
 - ✅ Creates a new Git branch
 - ✅ Generates package JSON file
 - ✅ Updates `simplified-multinode.yaml` for selected nodes
-- ✅ Updates `terraform/main.tf` to reference the new package
+- ✅ Updates `smile/terraform/main.tf` to reference the new package
 - ✅ Creates a Pull Request
 - ✅ Posts PR link to your issue
 
@@ -101,7 +101,7 @@ A Pull Request has been automatically generated: PR #45
 ### What was generated:
 - ✅ Package file: package-ips-2.0.0.json
 - ✅ Updated: simplified-multinode.yaml for aucore
-- ✅ Updated: terraform/main.tf
+- ✅ Updated: smile/terraform/main.tf
 
 ### Next Steps:
 1. Repo admins will review the generated configuration
@@ -150,7 +150,7 @@ Argo CD syncs the Smile workload (the `smilecdr` Application) from `main` on its
 Once the roll has finished (one pod, Ready), a repo admin checks the node, including a read-only "Re/load IG Packages" dry run that lists package drift both ways, and then labels this issue `deployed`. A live "Re/load IG Packages" run follows only if the post-roll dry run shows a missing package version, and never during the roll: the new pod is already installing the same packages, and a second install stacked on top of it is unsafe.
 
 ### Event freezes
-During an event change freeze the automated sync is held, so a merge to `module-config/` or `deploy/` ships only with a manual sync, or by itself when the freeze ends. That is why such merges are not made during a freeze, except a fix for an outage.
+During an event change freeze the automated sync is held, so a merge to `smile/module-config/` or `smile/deploy/` ships only with a manual sync, or by itself when the freeze ends. That is why such merges are not made during a freeze, except a fix for an outage.
 
 ---
 
@@ -177,9 +177,9 @@ A repo admin will close the issue once confirmed.
 
 ### Notes: version bumps, custom package URLs, and batching
 
-- **Version bumps replace in place.** When the request is an *Update*, the automation matches the existing package by its FHIR package **id** (not the filename) and swaps the version in `startup_installation_specs` in place, reusing the existing filename stem (e.g. `package-aucore-2.0.0.json` → `package-aucore-2.1.0-draft.json`). If the old package file ends up referenced by no node, it is deleted and its `values-common.yaml` / `terraform/main.tf` entries are removed automatically. A file still used by another node is kept (`aucore` is the only node today). Install order is preserved; packages are never re-sorted.
+- **Version bumps replace in place.** When the request is an *Update*, the automation matches the existing package by its FHIR package **id** (not the filename) and swaps the version in `startup_installation_specs` in place, reusing the existing filename stem (e.g. `package-aucore-2.0.0.json` → `package-aucore-2.1.0-draft.json`). If the old package file ends up referenced by no node, it is deleted and its `values-common.yaml` / `smile/terraform/main.tf` entries are removed automatically. A file still used by another node is kept (`aucore` is the only node today). Install order is preserved; packages are never re-sorted.
 - **Custom Package URL.** Most IGs, including `-draft`/`-preview` versions, resolve from `packages.fhir.org` and need nothing extra. Use the template's **Custom Package URL** field only when a package is not on the registry or when a specific publication build must override a stale registry copy. (Tip: check existence with a GET, since `packages.fhir.org` returns 404 to `HEAD` requests.)
-- **Batch related bumps into one issue/PR.** Separate IG issues each produce their own PR editing the same three files (`simplified-multinode.yaml`, `values-common.yaml`, `terraform/main.tf`), so two open at once will conflict on merge. For a coordinated set (e.g. AU Base + AU Core + IPS for a testing event), request them together or merge them one at a time, rebasing in between.
+- **Batch related bumps into one issue/PR.** Separate IG issues each produce their own PR editing the same three files (`simplified-multinode.yaml`, `values-common.yaml`, `smile/terraform/main.tf`), so two open at once will conflict on merge. For a coordinated set (e.g. AU Base + AU Core + IPS for a testing event), request them together or merge them one at a time, rebasing in between.
 
 ### Gotchas that have bitten IG releases
 
@@ -336,7 +336,7 @@ For connectathon events with many participants:
 4. Run again without dry run to register all 10 pre-configured clients
 5. Distribute client IDs to participants
 
-Pre-configured clients are defined in `module-config/connectathon-clients.json`.
+Pre-configured clients are defined in `smile/module-config/connectathon-clients.json`.
 
 ### User Management
 
@@ -349,14 +349,14 @@ export CSIRO_FHIR_AUTH_64="your_credentials"
 
 # Preview
 python scripts/manage_smart_users.py \
-  --bulk --users-file module-config/connectathon-users.json --dry-run
+  --bulk --users-file smile/module-config/connectathon-users.json --dry-run
 
 # Create all users
 python scripts/manage_smart_users.py \
-  --bulk --users-file module-config/connectathon-users.json
+  --bulk --users-file smile/module-config/connectathon-users.json
 ```
 
-Pre-configured users are defined in `module-config/connectathon-users.json`.
+Pre-configured users are defined in `smile/module-config/connectathon-users.json`.
 
 #### Create a Single User
 
@@ -469,7 +469,7 @@ Track your request through these stages:
 4. **Review the auto-generated PR**
    - Check package JSON file
    - Verify simplified-multinode.yaml updates
-   - Confirm terraform/main.tf changes
+   - Confirm smile/terraform/main.tf changes
    - Approve and merge
 
 5. **Merge, then wait for the roll**
@@ -546,7 +546,7 @@ Track your request through these stages:
 
 **Post-merge notice fails (`needs-manual-intervention` on the request):**
 - `pr-merged.yml` could not post its notice; the merge itself still deployed whatever it
-  changed under `module-config/` or `deploy/`
+  changed under `smile/module-config/` or `smile/deploy/`
 - Check the linked workflow run, then post the missing notice or a status update on the
   issue by hand
 - The repo admin who posts that follow-up removes `needs-manual-intervention`

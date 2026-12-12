@@ -115,7 +115,7 @@ Open the tracking issue with `gh issue create --title "Operator checklist: Melbo
      ```
      Spot nodes usually go sooner; if one is still there, decide whether to roll it this evening (`kubectl delete nodeclaim <name>`, a cluster write).
   2. Ask whoever publishes to the `hl7au-dev` and `hl7au-fragments` syndication feeds to hold from Fri 4 Dec 2026, 17:00 AEDT to Fri 11 Dec 2026, 17:00 AEDT: a replica restart still runs the startup preload.
-  3. Tell maintainers: no merges to aehrc/sparked-argo `main` and no Smile sync or `terraform apply` and no merges to this repository's `module-config/` or `deploy/` (a Smile sync renders `main`) from Fri 4 Dec 2026, 17:00 AEDT except emergencies; no Inferno promotion merges and no merges to hl7au/au-fhir-inferno `master` that change `infra/helm/inferno/` (prod renders `master`; the sync window holds them, but an emergency manual sync would ship them).
+  3. Tell maintainers: no merges to aehrc/sparked-argo `main` and no Smile sync or `terraform apply` and no merges to this repository's `smile/module-config/` or `smile/deploy/` (a Smile sync renders `main`) from Fri 4 Dec 2026, 17:00 AEDT except emergencies; no Inferno promotion merges and no merges to hl7au/au-fhir-inferno `master` that change `infra/helm/inferno/` (prod renders `master`; the sync window holds them, but an emergency manual sync would ship them).
 - [ ] NodeClaim ages, as seen on 21 Nov: two spot nodes were in that range, `spot-v5nwq` (loader, expires Sun 6 Dec 11:03 AEDT) and `spot-jdswt` (one of the two main-gateway Envoy proxies and one of the two ontoserver-gw proxies, expires Fri 11 Dec 08:58 AEDT). If either is still there, decide whether to roll it this evening.
 
 ## Fri 4 Dec 2026 (T-4)
@@ -199,7 +199,7 @@ Open the tracking issue with `gh issue create --title "Operator checklist: Melbo
 
 ## Fri 11 Dec 2026 (T+3)
 
-- [ ] **Freeze ends at Fri 11 Dec 2026, 17:00 AEDT.** The sync windows and event budgets end on their own, and every automated Application then syncs whatever merged during the freeze, unattended. Before the end, check what will ship: for Smile, Refresh `smilecdr` and read App Diff, and list the commits behind it with `git log $(kubectl --context sparkey -n argocd get application smilecdr -o jsonpath='{.status.operationState.syncResult.revisions[1]}')..origin/main -- module-config deploy` in this repository (index 2 and `-- apps/smilecdr apps/smilecdr.yaml` in aehrc/sparked-argo). Anything there rolls Smile at the end of the freeze; if that is not wanted, revert it or sync it by hand at a chosen time.
+- [ ] **Freeze ends at Fri 11 Dec 2026, 17:00 AEDT.** The sync windows and event budgets end on their own, and every automated Application then syncs whatever merged during the freeze, unattended. Before the end, check what will ship: for Smile, Refresh `smilecdr` and read App Diff, and list the commits behind it with `git log $(kubectl --context sparkey -n argocd get application smilecdr -o jsonpath='{.status.operationState.syncResult.revisions[1]}')..origin/main -- smile/module-config smile/deploy` in this repository (index 2 and `-- apps/smilecdr apps/smilecdr.yaml` in aehrc/sparked-argo). Anything there rolls Smile at the end of the freeze; if that is not wanted, revert it or sync it by hand at a chosen time.
 - [ ] **After the freeze ends: resume the tx.dev preload.** (Before then the window holds the sync.)
   ```sh
   # In an aehrc/sparked-argo checkout:

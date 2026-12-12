@@ -54,7 +54,7 @@ check that proves each step worked, and the ways each step has failed before.
 
 For Smile the authoritative list is `package_registry.startup_installation_specs` for
 `aucore` in
-[`module-config/simplified-multinode.yaml`](../../module-config/simplified-multinode.yaml);
+[`smile/module-config/simplified-multinode.yaml`](../../smile/module-config/simplified-multinode.yaml);
 if this table disagrees with that file, the file wins, so fix the table. For tx.dev the
 authoritative list is the set of entries in the Atomio feed `hl7au-dev`, which is only
 readable after signing in (step 1.1). The tx.dev column is the set of IGs the
@@ -164,7 +164,7 @@ Each of these has been broken at least once, or would silently break a later ste
    this repo sets `freeze.start` and `freeze.end` (for December 2026,
    `events/2026-12-melbourne.yaml`: Fri 4 Dec 17:00 to Fri 11 Dec 17:00 AEDT). Inside that
    window: no IG load, `Re/load IG Packages` run, Smile deploy (a merge to
-   `module-config/` or `deploy/`, step 2.4) or test data reload on `aucore`; no merge to `hl7au/au-fhir-inferno` `master` (production's chart
+   `smile/module-config/` or `smile/deploy/`, step 2.4) or test data reload on `aucore`; no merge to `hl7au/au-fhir-inferno` `master` (production's chart
    follows `master`, and Argo CD sync windows on `inferno-prod` and `inferno-ci-build` only
    hold a merge until unfreeze, when it lands unwatched); no new entry in the `hl7au-dev`
    feed (tx.dev's scheduled preload is paused, but a replica that restarts during the
@@ -457,7 +457,7 @@ what that guide leaves implicit.
      to install (`STORE_AND_INSTALL`), no dependency fetch, from the registry; set
      `smile.install_mode`, `smile.fetch_dependencies` or `smile.package_url` only to
      differ. A package new to Smile also needs `smile_file_stem` under `packages`, which
-     names its file `module-config/packages/package-<stem>-<version>.json`. List a
+     names its file `smile/module-config/packages/package-<stem>-<version>.json`. List a
      package's versions oldest first, in FHIR package version order, a release's
      prereleases in the order HL7 AU publishes them (draft, ballot, preview; the
      check fails otherwise): the seed installs them in that order. To take a version off
@@ -492,12 +492,12 @@ what that guide leaves implicit.
      a `file:` URL: it is skipped with a note, as `ig_catalogue.py --check-deps`
      skips it.
 
-- **Verify:** the PR adds `module-config/packages/package-<stem>-<version>.json` beside
+- **Verify:** the PR adds `smile/module-config/packages/package-<stem>-<version>.json` beside
   the older versions and adds it to aucore's `startup_installation_specs` after its
   dependencies and the older versions of its package; no other seed entry moves or goes.
-  The new file is registered in `module-config/values-common.yaml` and
-  `deploy/smilecdr/mapped-files.yaml`; `terraform/main.tf` does not change (it reads the
-  mapped files from `deploy/smilecdr/mapped-files.yaml`). The package JSON says
+  The new file is registered in `smile/module-config/values-common.yaml` and
+  `smile/deploy/mapped-files.yaml`; `smile/terraform/main.tf` does not change (it reads the
+  mapped files from `smile/deploy/mapped-files.yaml`). The package JSON says
   `"installMode": "STORE_AND_INSTALL"` unless the entry says otherwise. `Validate IG
   Catalogue` passes, including **Check the Smile seed is rendered from igs.yaml**.
 - **What goes wrong:**
@@ -586,7 +586,7 @@ what that guide leaves implicit.
 - **Who:** repo admin.
 - **Where:** Argo CD, on `main` after the PR merged. Since 26 Nov 2026 Argo CD deploys
   the Smile workload: the Application `smilecdr` in aehrc/sparked-argo renders this
-  repository's `main` (`module-config/`, `deploy/smilecdr/mapped-files.yaml`) and syncs
+  repository's `main` (`smile/module-config/`, `smile/deploy/mapped-files.yaml`) and syncs
   automatically with prune and selfHeal, and Terraform no longer touches the Helm release
   ([design/smile-to-argo.md](../design/smile-to-argo.md)). The full procedure is
   [sparkey-deploy-runbook.md](../sparkey-deploy-runbook.md), section A. A new package
@@ -634,7 +634,7 @@ what that guide leaves implicit.
   diff \
     <(kubectl --context sparkey -n smile get "$CM" -o jsonpath='{.data.cdr-config-Master\.properties}' \
         | grep startup_installation_specs | sed 's/.*= *//') \
-    <(grep -m1 startup_installation_specs module-config/simplified-multinode.yaml | sed 's/.*: *"//; s/"$//') \
+    <(grep -m1 startup_installation_specs smile/module-config/simplified-multinode.yaml | sed 's/.*: *"//; s/"$//') \
     && echo "live matches repo"
   ```
 

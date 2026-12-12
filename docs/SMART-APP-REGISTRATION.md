@@ -102,7 +102,7 @@ python scripts/register_smart_client.py \
 # Dry run (preview only): add --dry-run to any command above
 ```
 
-Bulk mode (`--bulk --clients-file <file>`) exists, but never point it at `module-config/connectathon-clients.json`; see [Connectathon Quick Start](#connectathon-quick-start).
+Bulk mode (`--bulk --clients-file <file>`) exists, but never point it at `smile/module-config/connectathon-clients.json`; see [Connectathon Quick Start](#connectathon-quick-start).
 
 ### Method 3: Via Admin Console (Manual)
 
@@ -122,7 +122,7 @@ Best for: One-off registrations, troubleshooting
 
 ## Connectathon Quick Start
 
-There are no pre-registered per-participant clients. `connectathon-app-01` to `connectathon-app-08` and `connectathon-backend-*` from `module-config/connectathon-clients.json`, and the users in `module-config/connectathon-users.json`, were not re-seeded after the August 2026 rebuild, by decision ([sparkey-deploy-runbook.md](sparkey-deploy-runbook.md), "Do NOT seed"), and do not exist on aucore. **Never bulk-register either file**: their permissions have drifted from intent, and a bulk run would restore write access to the curated `DEFAULT` data. The `bulk-connectathon` mode of the Register SMART Clients workflow runs the same file, so do not use it either.
+There are no pre-registered per-participant clients. `connectathon-app-01` to `connectathon-app-08` and `connectathon-backend-*` from `smile/module-config/connectathon-clients.json`, and the users in `smile/module-config/connectathon-users.json`, were not re-seeded after the August 2026 rebuild, by decision ([sparkey-deploy-runbook.md](sparkey-deploy-runbook.md), "Do NOT seed"), and do not exist on aucore. **Never bulk-register either file**: their permissions have drifted from intent, and a bulk run would restore write access to the curated `DEFAULT` data. The `bulk-connectathon` mode of the Register SMART Clients workflow runs the same file, so do not use it either.
 
 ### The shared event client (December 2026)
 
@@ -145,7 +145,7 @@ The password is not in git: participants get it from the venue slides or by Zuli
 
 Checked end to end with PKCE on 9 Dec 2026: sign-in, consent, code, then a token response (HTTP 200) with scope `launch/patient patient/*.read openid fhirUser`, `patient` `baratz-toni` and an `id_token`; `GET Patient/baratz-toni` answered 200 and `Observation?patient=baratz-toni` returned entries. `DEFAULT` stays read-only for participants with or without a token, so an app that writes (CSIRO Smart Forms saving a QuestionnaireResponse) cannot save there; rendering and pre-population work. A token user gets 403 on the non-partitionable types (`StructureDefinition`, `SearchParameter`, `Questionnaire`) that anonymous users can read ([smart-auth-config.md](smart-auth-config.md), measured 2026-11-30).
 
-The patient context must be a bare id: Smile copies it verbatim into the token's `patient` claim, and an app builds `Patient/{patient}` from it. `scripts/manage_smart_users.py` stores `--patient-id` bare (a leading `Patient/` is removed) and keeps `Practitioner/<id>` for the practitioner context, which `module-config/smart-post-authorize.js` turns into `fhirUser`.
+The patient context must be a bare id: Smile copies it verbatim into the token's `patient` claim, and an app builds `Patient/{patient}` from it. `scripts/manage_smart_users.py` stores `--patient-id` bare (a leading `Patient/` is removed) and keeps `Practitioner/<id>` for the practitioner context, which `smile/module-config/smart-post-authorize.js` turns into `fhirUser`.
 
 ### Registering another client during the event
 
@@ -286,7 +286,7 @@ export CSIRO_FHIR_AUTH_64="your_base64_credentials"
 
 ### Connectathon Setup
 
-Do not bulk-register `module-config/connectathon-clients.json` or `module-config/connectathon-users.json` (see [Connectathon Quick Start](#connectathon-quick-start)). Register an event's shared client and each further client one at a time, as below, dry run first.
+Do not bulk-register `smile/module-config/connectathon-clients.json` or `smile/module-config/connectathon-users.json` (see [Connectathon Quick Start](#connectathon-quick-start)). Register an event's shared client and each further client one at a time, as below, dry run first.
 
 ### Register a Single Client
 
@@ -331,17 +331,17 @@ python scripts/manage_smart_users.py \
 
 ### Update Existing Client Permissions
 
-Use `--update-existing` to patch permissions onto clients that were created before permission mapping was added (or created manually via the admin console). Never run it during an event freeze, and never with `module-config/connectathon-clients.json` against the live server (see [Connectathon Quick Start](#connectathon-quick-start)); the commands below show the syntax only:
+Use `--update-existing` to patch permissions onto clients that were created before permission mapping was added (or created manually via the admin console). Never run it during an event freeze, and never with `smile/module-config/connectathon-clients.json` against the live server (see [Connectathon Quick Start](#connectathon-quick-start)); the commands below show the syntax only:
 
 ```bash
 # Dry run first to preview changes
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json \
+  --bulk --clients-file smile/module-config/connectathon-clients.json \
   --update-existing --dry-run
 
 # Apply updates
 python scripts/register_smart_client.py \
-  --bulk --clients-file module-config/connectathon-clients.json \
+  --bulk --clients-file smile/module-config/connectathon-clients.json \
   --update-existing
 ```
 

@@ -44,8 +44,8 @@ RENDERED = REPO_ROOT / "igs.json"
 SCHEMA = REPO_ROOT / "igs.schema.json"
 EVENTS_DIR = REPO_ROOT / "events"
 TRACKING_TEMPLATE = REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "07-ig-release-tracking.md"
-MODULE_CONFIG = REPO_ROOT / "module-config" / "simplified-multinode.yaml"
-PACKAGES_DIR = REPO_ROOT / "module-config" / "packages"
+MODULE_CONFIG = REPO_ROOT / "smile" / "module-config" / "simplified-multinode.yaml"
+PACKAGES_DIR = REPO_ROOT / "smile" / "module-config" / "packages"
 SMILE_NODE = "aucore"
 SEED_PREFIX = "classpath:/config_seeding/"
 
@@ -349,7 +349,7 @@ def seed_packages_or_none() -> list[dict] | None:
 
 
 def problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
-    """seeded: aucore's seeded package JSONs; read from module-config/ when None."""
+    """seeded: aucore's seeded package JSONs; read from smile/module-config/ when None."""
     found = schema_problems(data)
     return found or rule_problems(data, seeded=seeded)
 

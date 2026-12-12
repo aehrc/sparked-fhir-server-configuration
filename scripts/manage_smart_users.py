@@ -37,11 +37,11 @@ Usage:
 
     # Bulk create from JSON file
     python manage_smart_users.py \\
-        --bulk --users-file module-config/connectathon-users.json
+        --bulk --users-file smile/module-config/connectathon-users.json
 
     # Dry run
     python manage_smart_users.py \\
-        --bulk --users-file module-config/connectathon-users.json --dry-run
+        --bulk --users-file smile/module-config/connectathon-users.json --dry-run
 
 Environment Variables:
     CSIRO_FHIR_AUTH_64: Base64 encoded basic auth credentials (admin account)
@@ -175,7 +175,7 @@ def patient_context_id(patient_id: str) -> str:
 def practitioner_context_id(practitioner_id: str) -> str:
     """The resourceId to store for a user's "practitioner" launch context:
     "Practitioner/<id>". Unlike the patient context it keeps its type, because
-    module-config/smart-post-authorize.js sets fhirUser to
+    smile/module-config/smart-post-authorize.js sets fhirUser to
     <audience>/<this value> when a launch names no practitioner."""
     practitioner_id = practitioner_id.strip()
     if "/" in practitioner_id:

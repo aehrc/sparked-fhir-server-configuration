@@ -1,5 +1,5 @@
 /**
- * Unit tests for module-config/consent-default-readonly.js.
+ * Unit tests for smile/module-config/consent-default-readonly.js.
  *
  * The consent service sits in front of every REST request on the node, so its
  * decision logic is worth testing before it is ever deployed. This loads the
@@ -21,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SCRIPT = path.join(__dirname, '..', 'module-config', 'consent-default-readonly.js');
+const SCRIPT = path.join(__dirname, '..', 'smile', 'module-config', 'consent-default-readonly.js');
 const SOURCE = fs.readFileSync(SCRIPT, 'utf8');
 
 let failures = 0;
@@ -666,7 +666,7 @@ for (const type of HAPI_NON_PARTITIONABLE) {
   check(`${type} is never on PARTITIONABLE_TYPES`,
     Object.prototype.hasOwnProperty.call(load(true).context.PARTITIONABLE_TYPES, type), false);
 }
-const yaml = fs.readFileSync(path.join(__dirname, '..', 'module-config', 'simplified-multinode.yaml'), 'utf8').split('\n');
+const yaml = fs.readFileSync(path.join(__dirname, '..', 'smile', 'module-config', 'simplified-multinode.yaml'), 'utf8').split('\n');
 const start = yaml.indexOf('  aucore:');
 let end = yaml.length;
 for (let i = start + 1; i < yaml.length; i++) {

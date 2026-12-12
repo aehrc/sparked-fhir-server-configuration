@@ -5,7 +5,7 @@ node on the shared `sparkey` cluster has served `smile.sparked-fhir.com` since
 the cutover on 2026-08-03, and it is the only deployment: the dedicated
 `sparked-smilecdr` stack it replaced was destroyed on 2026-08-27 (#89).
 [terraform-local-deploy.md](terraform-local-deploy.md) and
-[`../terraform/REMEDIATION.md`](../terraform/REMEDIATION.md) describe that
+[`../smile/terraform/REMEDIATION.md`](../smile/terraform/REMEDIATION.md) describe that
 stack and are kept only as history; do not apply from them.
 
 **Two owners.** Since the adoption described in
@@ -13,11 +13,11 @@ stack and are kept only as history; do not apply from them.
 
 | What | Owner | How a change ships |
 |---|---|---|
-| The workload: Deployment, Services, the hashed ConfigMaps, ServiceAccount, the SecretStore `smilecdr-store` and its ten ExternalSecrets | Argo CD Application `smilecdr` in `aehrc/sparked-argo` (`apps/smilecdr.yaml`), values from `module-config/` and `deploy/smilecdr/` on `main` here | PR here, then merge: **the merge is the deploy** (section A) |
-| Aurora, the database users, IRSA role and policies, KMS, credential secrets, the generator jars in S3 | Terraform `terraform/` here (sdh-deps v9.0.2, `helm_deploy = false`) | PR here, merge, then a local `terraform apply` (section B) |
+| The workload: Deployment, Services, the hashed ConfigMaps, ServiceAccount, the SecretStore `smilecdr-store` and its ten ExternalSecrets | Argo CD Application `smilecdr` in `aehrc/sparked-argo` (`apps/smilecdr.yaml`), values from `smile/module-config/` and `smile/deploy/` on `main` here | PR here, then merge: **the merge is the deploy** (section A) |
+| Aurora, the database users, IRSA role and policies, KMS, credential secrets, the generator jars in S3 | Terraform `smile/terraform/` here (sdh-deps v9.0.2, `helm_deploy = false`) | PR here, merge, then a local `terraform apply` (section B) |
 
 Since 26 Nov 2026 the `smilecdr` Application syncs automatically, with prune
-and selfHeal: a merge to `module-config/` or `deploy/` on `main` here reaches
+and selfHeal: a merge to `smile/module-config/` or `smile/deploy/` on `main` here reaches
 the server within about two minutes, and whoever merges picks the moment. A
 Terraform change still deploys nothing until someone applies it.
 
@@ -39,7 +39,7 @@ emergency fix. For the December 2026 event the freeze runs from Fri 4 Dec 2026,
 the `sparked` project's deny sync window with `manualSync: true`: the window
 stops any automated sync or self-heal, and a manual Sync still goes through for
 an emergency. Because a merge is the deploy, the freeze also means no merges to
-`module-config/` or `deploy/` here: anything merged during it ships by itself
+`smile/module-config/` or `smile/deploy/` here: anything merged during it ships by itself
 once the window closes, or with the next emergency sync. A Terraform apply is
 still held by convention. The freeze mechanisms and the emergency path are in
 sections 2 and 3 of `docs/runbooks/event-runbook.md` in `aehrc/sparked-argo`;
@@ -55,8 +55,8 @@ had `subscription.rest_hook_enabled = false`.
 
 ## A. A workload change (module config, mapped files, chart values)
 
-Every change under `module-config/` (and every mapped file, generated into
-`deploy/smilecdr/mapped-files.yaml` by `scripts/render_smile_mapped_files.py`)
+Every change under `smile/module-config/` (and every mapped file, generated into
+`smile/deploy/mapped-files.yaml` by `scripts/render_smile_mapped_files.py`)
 reaches the server through the `smilecdr` Application, and **merging it to
 `main` is the deploy**. The Application syncs automatically with prune and
 selfHeal: Argo CD polls the repositories every 60 seconds plus up to 60 seconds
@@ -73,7 +73,7 @@ validator warms (see [sparkey-cutover-runbook.md](sparkey-cutover-runbook.md)).
 Whoever merges picks the moment: merge outside events and outside a freeze, at
 a time a Smile restart is acceptable.
 
-The node runs `PROPERTIES_UNLOCKED` (`module-config/values-sparkey.yaml`): the
+The node runs `PROPERTIES_UNLOCKED` (`smile/module-config/values-sparkey.yaml`): the
 rendered config is re-read on every boot, so console edits to module config do
 not survive a restart, and a restart does not pick up anything merged since the
 last sync.
@@ -83,7 +83,7 @@ selfHeal puts back what the Application renders: a `kubectl edit` or
 `kubectl rollout restart` stays, because its `restartedAt` annotation is never
 rendered.
 
-1. **PR here.** A mapped file change: edit the source under `module-config/`,
+1. **PR here.** A mapped file change: edit the source under `smile/module-config/`,
    run `python3 scripts/render_smile_mapped_files.py`, commit both; CI fails a
    stale copy. A package spec comes from `igs.yaml` instead: edit it and run
    `python3 scripts/smile_seed.py`, which also renders the mapped files.
@@ -157,8 +157,8 @@ kubectl --context sparkey -n argocd patch application smilecdr --type merge \
 - **AWS credentials** for the Sparked AWS account (region `ap-southeast-2`),
   typically AWS SSO with admin access. Confirm with
   `aws sts get-caller-identity`.
-- **The two gitignored apply inputs**, `tfvars/sparkey.tfvars` and
-  `terraform/backend-sparkey.hcl`, fetched from AWS Secrets Manager rather than
+- **The two gitignored apply inputs**, `smile/tfvars/sparkey.tfvars` and
+  `smile/terraform/backend-sparkey.hcl`, fetched from AWS Secrets Manager rather than
   kept by hand. From the repository root:
 
   ```bash
@@ -174,7 +174,7 @@ kubectl --context sparkey -n argocd patch application smilecdr --type merge \
   [smile-deploy-inputs.md](smile-deploy-inputs.md). Do not edit a local copy
   without pushing it afterwards: the stored copy should describe what is live.
 
-> **Delete any local `terraform/terraform.tfvars`.** It is a leftover of the
+> **Delete any local `smile/terraform/terraform.tfvars`.** It is a leftover of the
 > destroyed dedicated-cluster stack and is not stored or needed:
 > `sparkey.tfvars` sets every variable it would set. Terraform still auto-loads
 > it on every run, and a `-var-file` only overrides the variables it mentions,
@@ -204,7 +204,7 @@ aws rds create-db-cluster-snapshot \
 
 ```bash
 scripts/fetch-smile-tfvars.sh status    # both inputs match the stored copies
-cd terraform
+cd smile/terraform
 terraform init -reconfigure -backend-config=backend-sparkey.hcl
 terraform state list | wc -l    # expect a non-zero count: this is live state
 ```
@@ -247,9 +247,9 @@ equals the Application's value files (it fails on a new secret, a renamed role,
 a changed database block):
 
 ```bash
-cd ..   # repository root
+cd ../..   # repository root
 python3 scripts/smile_argo_check.py values --argo-repo ../sparked-argo \
-  --terraform-output <(cd terraform && terraform output -json smilecdr_helm_values)
+  --terraform-output <(cd smile/terraform && terraform output -json smilecdr_helm_values)
 ```
 
 A difference is investigated, never synced blind: copying Terraform's side
@@ -258,7 +258,7 @@ and a changed render is a pod roll (a non-empty `specs.hostname`, for example,
 also changes every advertised URL). Fix it there only once you know which side
 is right, and merge it as a planned change: a merge there is a deploy too
 (section A). A module or chart bump: bump the module ref and
-`helm_chart_version` in `terraform/main.tf` here first (CI checks they agree),
+`helm_chart_version` in `smile/terraform/main.tf` here first (CI checks they agree),
 apply, run this check, then bump `targetRevision` in `apps/smilecdr.yaml` there
 (its CI checks it against `main` here).
 
@@ -267,7 +267,7 @@ operator gets the same inputs: `scripts/fetch-smile-tfvars.sh push` from the
 repository root (see [smile-deploy-inputs.md](smile-deploy-inputs.md)).
 
 A new generator jar is section B (the `aws_s3_object`) and then section A (the
-`copyFiles` path in `module-config/`).
+`copyFiles` path in `smile/module-config/`).
 
 ## C. Verify
 
@@ -338,7 +338,7 @@ for `ap-southeast-2`). Two extra gitignored files, both with committed
 `.example` siblings:
 
 ```bash
-cd terraform
+cd smile/terraform
 cp backend-sparkey.hcl.example backend-sparkey.hcl   # set the real state bucket
 cp ../tfvars/sparkey.tfvars.example ../tfvars/sparkey.tfvars
 ```
@@ -349,7 +349,7 @@ existing deployment uses; the secret and the bucket are shared and read-only
 from the server's point of view.
 
 > **Do not delete the `smilecdr_iam_role_name = null` line** from the example.
-> `terraform/terraform.tfvars` is auto-loaded on every run and pins that variable
+> `smile/terraform/terraform.tfvars` is auto-loaded on every run and pins that variable
 > to the live deployment's role. A `-var-file` only overrides variables it
 > actually mentions, so omitting it here does not fall back to the default: the
 > production value wins and this deployment attaches its users-secret policy to
@@ -367,7 +367,7 @@ from the server's point of view.
 #### 1. Init against the sparkey state key
 
 ```bash
-cd terraform
+cd smile/terraform
 terraform init -reconfigure -backend-config=backend-sparkey.hcl
 ```
 
@@ -455,7 +455,7 @@ release. Everything else is deliberate.
 
 **Do NOT seed, decided 2026-08-02:**
 
-- **The connectathon users and clients.** `module-config/connectathon-users.json`
+- **The connectathon users and clients.** `smile/module-config/connectathon-users.json`
   and `connectathon-clients.json` are not actively maintained and their
   permissions have drifted from intent: `connectathon-user-05`,
   `connectathon-user-06` still carry `permissionLevel: read-write`, and
@@ -481,7 +481,7 @@ release. Everything else is deliberate.
 An earlier version of this runbook required `scripts/sync_smart_auth.py` after
 every deploy. It does not, and running it would not have held anyway.
 
-`smart_capabilities_list` now lives in `module-config/simplified-multinode.yaml`
+`smart_capabilities_list` now lives in `smile/module-config/simplified-multinode.yaml`
 using escaped newlines (`\n`, single-quoted in YAML), which java.util.Properties
 unescapes back into the multi-line value the module expects. Verified by
 rendering the chart offline before applying, and confirmed live: the module
@@ -511,7 +511,7 @@ Note that response bodies here advertise `smile.sparked-fhir.com`, so pagination
 links and `entry.fullUrl` point at the OLD server. That is deliberate:
 `specs.hostname` is kept at the real name so this deployment runs the exact
 production config and cutover needs no restart. See the header of
-`module-config/values-sparkey.yaml`.
+`smile/module-config/values-sparkey.yaml`.
 
 **The acceptance gate**, which exercises the real Host and therefore the real
 SMART configuration:

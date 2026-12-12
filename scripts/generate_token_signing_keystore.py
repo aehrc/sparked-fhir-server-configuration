@@ -5,7 +5,7 @@ Generate the Smile CDR OIDC token-signing keystore and store it in AWS Secrets M
 WHY THIS EXISTS
 ---------------
 smart_auth is configured with `openid.signing.keystore_id = smilecdr-token-signing`
-(module-config/simplified-multinode.yaml), but nothing in this repository ever
+(smile/module-config/simplified-multinode.yaml), but nothing in this repository ever
 created that keystore. On the live server it exists because it was created by
 hand through the admin console, which means it is runtime state in the database
 and not reproducible from git.
@@ -207,8 +207,8 @@ def main() -> int:
         print(f"\nROTATED secret {args.secret_name}. Restart the Smile CDR pods to pick it up.")
 
     print("\nNext: ensure the deployment mounts this secret (secrets.tokenSigningKeystore in")
-    print("module-config/values-sparkey.yaml) and that the IRSA role can read it")
-    print("(terraform/iam-users-secret.tf).")
+    print("smile/module-config/values-sparkey.yaml) and that the IRSA role can read it")
+    print("(smile/terraform/iam-users-secret.tf).")
     return 0
 
 

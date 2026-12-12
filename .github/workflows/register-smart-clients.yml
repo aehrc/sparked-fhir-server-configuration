@@ -13,7 +13,7 @@ on:
       clients_file:
         description: "Path to clients JSON file, relative to the repository root (bulk mode only)"
         required: false
-        default: "module-config/connectathon-clients.json"
+        default: "smile/module-config/connectathon-clients.json"
         type: string
       client_type:
         description: "Client type (single mode only)"

@@ -78,7 +78,7 @@ REGISTRY = {
 class CatalogueTests(unittest.TestCase):
     def test_the_catalogue_passes_and_igs_json_is_in_step(self):
         data = c.load_file()
-        self.assertEqual(c.problems(data), [], "including agreement with aucore's seed in module-config/")
+        self.assertEqual(c.problems(data), [], "including agreement with aucore's seed in smile/module-config/")
         self.assertEqual(c.RENDERED.read_text(encoding="utf-8"), c.render_json(data))
 
     def test_dates_stay_text(self):

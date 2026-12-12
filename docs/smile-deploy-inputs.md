@@ -18,8 +18,8 @@ still needed afterwards.
 
 | Local file (gitignored) | Secret | What it holds |
 |---|---|---|
-| `tfvars/sparkey.tfvars` | `sparked/smile/terraform/sparkey-tfvars` | `cluster_name`, `name`, `resourcenames_suffix`, `namespace`, `manage_ingress`, `extra_values_files`, `smilecdr_iam_role_name`, `cdr_regcred_secret_arn`, `s3_bucket_name`, `db_subnet_group_name`, `token_signing_secret_name` |
-| `terraform/backend-sparkey.hcl` | `sparked/smile/terraform/backend-sparkey-hcl` | `bucket`, `key` for the S3 state backend |
+| `smile/tfvars/sparkey.tfvars` | `sparked/smile/terraform/sparkey-tfvars` | `cluster_name`, `name`, `resourcenames_suffix`, `namespace`, `manage_ingress`, `extra_values_files`, `smilecdr_iam_role_name`, `cdr_regcred_secret_arn`, `s3_bucket_name`, `db_subnet_group_name`, `token_signing_secret_name` |
+| `smile/terraform/backend-sparkey.hcl` | `sparked/smile/terraform/backend-sparkey-hcl` | `bucket`, `key` for the S3 state backend |
 
 Both secrets hold the file exactly as it is on disk, byte for byte, as a plain
 string (not JSON). The committed `.example` siblings show the shape.
@@ -30,7 +30,7 @@ because this repository is public and carries no account ids or secret ARNs,
 not because a leak would grant access. That is why the storage below is
 deliberately plain.
 
-`terraform/terraform.tfvars`, if you still have one, is a leftover of the
+`smile/terraform/terraform.tfvars`, if you still have one, is a leftover of the
 destroyed dedicated-cluster stack. It is not stored and not needed:
 `sparkey.tfvars` sets every variable it would set. Terraform still auto-loads it,
 so the script prints a note when it finds one.
@@ -168,8 +168,8 @@ commands read the files by path and never echo them.
 export AWS_PROFILE=csiro-fhir AWS_REGION=ap-southeast-2
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
-for pair in "sparked/smile/terraform/sparkey-tfvars=tfvars/sparkey.tfvars" \
-            "sparked/smile/terraform/backend-sparkey-hcl=terraform/backend-sparkey.hcl"; do
+for pair in "sparked/smile/terraform/sparkey-tfvars=smile/tfvars/sparkey.tfvars" \
+            "sparked/smile/terraform/backend-sparkey-hcl=smile/terraform/backend-sparkey.hcl"; do
   name="${pair%%=*}"; file="${pair#*=}"
   aws secretsmanager create-secret --name "$name" \
     --description "Smile CDR local apply input: $file (aehrc/sparked-fhir-server-configuration, docs/smile-deploy-inputs.md)" \
