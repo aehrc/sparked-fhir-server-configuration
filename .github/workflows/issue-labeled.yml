@@ -70,14 +70,14 @@ jobs:
           apt-get install -y gh
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install dependencies
         run: pip install -r scripts/requirements.txt
 
       - name: Get issue details
         id: issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
@@ -290,7 +290,7 @@ jobs:
           PACKAGE_FILE_NAME: ${{ steps.apply.outputs.package_file_name }}
           BRANCH_NAME: ${{ steps.issue.outputs.branch_name }}
           SELECTED_NODES: ${{ steps.issue.outputs.selected_nodes }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const igName = process.env.IG_NAME;
@@ -372,7 +372,7 @@ jobs:
           PACKAGE_FILE_NAME: ${{ steps.apply.outputs.package_file_name }}
           PACKAGE_ID: ${{ steps.issue.outputs.package_id }}
           IG_VERSION: ${{ steps.issue.outputs.ig_version }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
@@ -441,7 +441,7 @@ jobs:
         if: failure()
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
@@ -521,14 +521,14 @@ jobs:
           apt-get install -y gh
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install dependencies
         run: pip install -r scripts/requirements.txt
 
       - name: Get issue details
         id: issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
@@ -762,7 +762,7 @@ jobs:
           DISPLAY_NAME: ${{ steps.issue.outputs.display_name }}
           FEED_NAME: ${{ steps.issue.outputs.feed_name }}
           BRANCH_NAME: ${{ steps.issue.outputs.branch_name }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const issueNumber = process.env.ISSUE_NUMBER;
@@ -849,7 +849,7 @@ jobs:
           ACTION_TYPE: ${{ steps.issue.outputs.action_type }}
           PACKAGE_ID: ${{ steps.issue.outputs.package_id }}
           SELECTED_SERVERS: ${{ steps.issue.outputs.selected_servers }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const issueNumber = parseInt(process.env.ISSUE_NUMBER);
@@ -912,7 +912,7 @@ jobs:
         if: failure()
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const fs = require('fs');
@@ -988,14 +988,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: scripts
           persist-credentials: false
 
       - name: Extract issue details
         id: issue-details
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const checks = require(`${process.env.GITHUB_WORKSPACE}/scripts/issue_field_checks.js`);
@@ -1102,7 +1102,7 @@ jobs:
 
       - name: Post refusal comment
         if: failure() && steps.issue-details.outputs.issue_number != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.issue-details.outputs.issue_number }}
         with:
@@ -1174,7 +1174,7 @@ jobs:
     # calls go through github-script.
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -1188,7 +1188,7 @@ jobs:
 
       - name: Get issue details
         id: issue
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         with:
@@ -1444,7 +1444,7 @@ jobs:
 
       - name: Post success comment
         if: success()
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
           TENANT: ${{ steps.issue.outputs.tenant }}
@@ -1540,7 +1540,7 @@ jobs:
 
       - name: Post failure comment
         if: failure()
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
         with:
