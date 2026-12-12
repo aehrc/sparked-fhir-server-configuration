@@ -4,14 +4,17 @@ name: Validate IG Catalogue
 # the rules that span entries (one entry per version, runbook constraint 1: a
 # package outside packages.fhir.org cannot target Inferno), igs.json rendered
 # in step, and every smile entry's declared dependencies (read from its
-# package.json) served, provided by Smile or covered by an override. Until
-# the seed generator renders module-config/ from igs.yaml, every package
-# aucore seeds must also be a smile entry with the same install settings.
+# package.json) served, provided by Smile or covered by an override. The
+# Smile seed (module-config/packages, aucore's startup_installation_specs,
+# the values-common.yaml mappedFiles and deploy/smilecdr/mapped-files.yaml)
+# must be what scripts/smile_seed.py renders from the smile entries, so a
+# catalogue change without its rendered seed fails here.
 # A daily run re-reads the registry, so a planned version that is published,
 # or one past its date and still missing, is checked without a new change.
-# Fix a stale igs.json by re-rendering:
+# Fix a stale igs.json or seed by re-rendering both:
 #   pip install -r events/requirements.txt
 #   python scripts/ig_catalogue.py
+#   python scripts/smile_seed.py
 
 on:
   pull_request:
@@ -21,9 +24,15 @@ on:
       - 'igs.schema.json'
       - 'events/*.yaml'
       - 'module-config/simplified-multinode.yaml'
+      - 'module-config/values-common.yaml'
       - 'module-config/packages/**'
+      - 'deploy/smilecdr/mapped-files.yaml'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
+      - 'scripts/smile_seed.py'
+      - 'scripts/test_smile_seed.py'
+      - 'scripts/render_smile_mapped_files.py'
+      - 'scripts/update_node_packages.py'
       - 'scripts/restore_unversioned_defaults.py'
       - 'scripts/test_restore_unversioned_defaults.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
@@ -37,9 +46,15 @@ on:
       - 'igs.schema.json'
       - 'events/*.yaml'
       - 'module-config/simplified-multinode.yaml'
+      - 'module-config/values-common.yaml'
       - 'module-config/packages/**'
+      - 'deploy/smilecdr/mapped-files.yaml'
       - 'scripts/ig_catalogue.py'
       - 'scripts/test_ig_catalogue.py'
+      - 'scripts/smile_seed.py'
+      - 'scripts/test_smile_seed.py'
+      - 'scripts/render_smile_mapped_files.py'
+      - 'scripts/update_node_packages.py'
       - 'scripts/restore_unversioned_defaults.py'
       - 'scripts/test_restore_unversioned_defaults.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
@@ -73,8 +88,16 @@ jobs:
       - name: Test the unversioned-default restore
         run: python scripts/test_restore_unversioned_defaults.py
 
+      - name: Test the Smile seed generator
+        run: python scripts/test_smile_seed.py
+
       - name: Check igs.yaml and igs.json
         run: python scripts/ig_catalogue.py --check
+
+      - name: Check the Smile seed is rendered from igs.yaml
+        # A merge to main rolls aucore through Argo CD, so the committed seed
+        # has to be exactly what the catalogue renders.
+        run: python scripts/smile_seed.py --check
 
   dependencies:
     name: Declared dependencies (packages.fhir.org)

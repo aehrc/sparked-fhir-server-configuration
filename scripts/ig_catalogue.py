@@ -248,10 +248,11 @@ def seeded_packages(module_config: Path = MODULE_CONFIG, packages_dir: Path = PA
 
 
 def seed_problems(data: dict, seeded: list[dict] | None = None) -> list[str]:
-    """Until the seed generator renders module-config/ from the catalogue, both
-    are edited by hand: every package aucore seeds must be a smile entry with
-    the same install settings. A smile entry the seed lacks is allowed (the
-    generator will add it; extensions 5.3.0 is one, #171)."""
+    """Every package aucore seeds is a smile entry with the same install
+    settings. scripts/smile_seed.py renders the seed from the catalogue and its
+    --check compares the whole seed; this cross-check stays so that --check
+    here also catches a hand-edited seed. A smile entry the seed lacks is
+    reported by smile_seed.py --check, not here."""
     seeded = seed_packages_or_none() if seeded is None else seeded
     if seeded is None:
         return []
