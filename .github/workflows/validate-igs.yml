@@ -36,6 +36,8 @@ on:
       - 'scripts/update_node_packages.py'
       - 'scripts/restore_unversioned_defaults.py'
       - 'scripts/test_restore_unversioned_defaults.py'
+      - 'scripts/ig_watch.py'
+      - 'scripts/test_ig_watch.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   push:
@@ -58,6 +60,8 @@ on:
       - 'scripts/update_node_packages.py'
       - 'scripts/restore_unversioned_defaults.py'
       - 'scripts/test_restore_unversioned_defaults.py'
+      - 'scripts/ig_watch.py'
+      - 'scripts/test_ig_watch.py'
       - '.github/ISSUE_TEMPLATE/07-ig-release-tracking.md'
       - '.github/workflows/validate-igs.yml'
   schedule:
@@ -86,11 +90,14 @@ jobs:
       - name: Test the checker
         run: python scripts/test_ig_catalogue.py
 
-      - name: Test the unversioned-default restore
-        run: python scripts/test_restore_unversioned_defaults.py
-
       - name: Test the Smile seed generator
         run: python scripts/test_smile_seed.py
+
+      - name: Test the version watcher
+        run: python scripts/test_ig_watch.py
+
+      - name: Test the unversioned-default restore
+        run: python scripts/test_restore_unversioned_defaults.py
 
       - name: Check igs.yaml and igs.json
         run: python scripts/ig_catalogue.py --check
