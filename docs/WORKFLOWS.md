@@ -19,101 +19,87 @@ This repository uses GitHub Actions workflows to automate FHIR Implementation Gu
 
 ## IG Release Workflow
 
-> This section covers one target: installing a package on the Sparked Dev FHIR Server.
-> A published IG version also has to reach tx.dev, the test data and the Inferno test
-> kits and platform. The end-to-end procedure, its ordering constraints and a
+> This section covers the request form and, from Step 6, one target: installing a package
+> on the Sparked Dev FHIR Server. A published IG version also has to reach tx.dev, the
+> test data and the Inferno test kits and platform. The end-to-end procedure, its ordering constraints and a
 > per-release tracking issue are in
 > **[runbooks/ig-release.md](runbooks/ig-release.md)** (maintainers).
 
 ### Quick Start (Requestors)
 
-**Goal:** Deploy a FHIR Implementation Guide to SmileCDR nodes
+**Goal:** add an IG package version to the IG catalogue, [`igs.yaml`](../igs.yaml)
+([ADR 0005](adr/0005-ig-catalogue-and-repo-roles.md)), and through it to the services it
+targets.
 
-**Time:** ~20 minutes (automated)
+**You may not need to ask.** The IG version watcher (`.github/workflows/ig-version-watch.yml`)
+proposes every new version of a package already in the catalogue once packages.fhir.org
+publishes it. The request form is for what the watcher cannot see: a package outside
+hl7.org.au but not on packages.fhir.org, an older version, or a package new to the
+catalogue. A package from any other site (a staging or branch build) is added by a
+maintainer by hand.
 
 #### Step 1: Create Issue
 
 1. Go to [Issues → New Issue](../../issues/new/choose)
 2. Select **"Implementation Guide Release Request"**
 3. Fill out the form:
-   - **IG Name**: e.g., "International Patient Summary"
-   - **IG Version**: e.g., "2.0.0"
-   - **NPM Package ID**: e.g., "hl7.fhir.uv.ips" (optional - can be auto-generated)
-   - **Target Nodes**: `aucore` (AU Core FHIR Server), the only node since the `ereq`
-     and `hl7au` nodes were decommissioned on 2026-08-02
-   - **Business Justification**: Why you need this
-   - **Acceptance Criteria**: How you'll verify it works
-
+   - **Package ID**: e.g. `hl7.fhir.au.ps`
+   - **Version**: e.g. `0.4.0-draft`
+   - **Targets**: any of `smile` (the Sparked Dev FHIR Server, aucore), `tx-dev`,
+     `inferno-dev` (staging Inferno) and `inferno` (production Inferno)
+   - **Unversioned default on aucore** (with `smile` only): tick it to make this version
+     answer requests for a profile without a version
+     ([ADR 0006](adr/0006-unversioned-defaults-on-aucore.md))
+   - **Package source URL**: only for a package not on packages.fhir.org, the https URL of
+     its `package.tgz` on packages.fhir.org, packages2.fhir.org or hl7.org.au. Such a
+     version cannot target Inferno, whose validator reads packages.fhir.org only.
+   - **Planned publication date**: only for a version announced but not published yet
+   - **Notes**: anything else (why, test data, deadline); the automation does not read it
 4. Submit the issue
 
-#### Step 2: Automatic Validation (30 seconds)
+#### Step 2: Preview (a few minutes)
 
-The system automatically:
-- ✅ Validates all required fields
-- ✅ Runs a dry-run simulation
-- ✅ Posts a preview comment showing what will happen
-
-**Example preview comment:**
-```markdown
-## 🔍 Automated Validation & Preview
-
-### ✅ Validation Passed
-
-**IG Details:**
-- Name: International Patient Summary
-- Version: 2.0.0
-- Package ID: hl7.fhir.uv.ips
-- Target Nodes: aucore
-
-### 📦 Dry-Run Preview
-✅ Dry-run completed successfully!
-[Detailed output showing what packages will be installed]
-
-### 📋 Next Steps
-1. Review the dry-run output above
-2. Verify the package ID is correct
-3. Wait for repo admin to approve
-```
+For an author with triage access or above the preview runs on its own (a maintainer
+dispatches it for anyone else). It runs `scripts/ig_request.py --dry-run`: it checks the
+request (the package is on packages.fhir.org or at its source URL and names the requested
+id and version there, the version is not in the catalogue yet), adds the entry to
+`igs.yaml` in memory, runs the catalogue checks, renders the Smile seed when `smile` is a
+target, and writes nothing. The comment shows the pull request it would open, or why the
+request cannot be turned into a catalogue change. It holds no server credential.
 
 #### Step 3: Admin Review & Approval
 
-A repo admin will:
-- Review your request
-- Add technical details if needed
-- Add the `ready-for-automation` label when approved
+A repo admin reviews the request and adds the `ready-for-automation` label.
 
-#### Step 4: Automatic PR Creation (1-2 minutes)
+#### Step 4: The catalogue PR (1 to 2 minutes)
 
-The system automatically:
-- ✅ Creates a new Git branch
-- ✅ Generates package JSON file
-- ✅ Updates `simplified-multinode.yaml` for selected nodes
-- ✅ Updates `smile/terraform/main.tf` to reference the new package
-- ✅ Creates a Pull Request
-- ✅ Posts PR link to your issue
+The `create-ig-pr` job (`issue-labeled.yml`) runs the same script for real on a
+GitHub-hosted runner. It:
 
-You'll receive a comment:
-```markdown
-🤖 Your Request is Being Processed
+- adds the entry to `igs.yaml` beside the package's other versions, in version order,
+  with the smile install settings of the package's newest entry; moves the
+  `unversioned_default` if asked; names a package new to the catalogue from its
+  `package.json`;
+- renders `igs.json` (`python scripts/ig_catalogue.py`) and, with the `smile` target, the
+  Smile seed (`python scripts/smile_seed.py`);
+- runs `ig_catalogue.py --check` and `smile_seed.py --check`;
+- pushes the branch `ig-request/issue-<number>` and opens one PR whose body links the
+  issue, lists what was rendered and each declared dependency's status, and comments the
+  PR link on the issue.
 
-A Pull Request has been automatically generated: PR #45
-
-### What was generated:
-- ✅ Package file: package-ips-2.0.0.json
-- ✅ Updated: simplified-multinode.yaml for aucore
-- ✅ Updated: smile/terraform/main.tf
-
-### Next Steps:
-1. Repo admins will review the generated configuration
-2. Once approved and merged, you'll be notified about deployment
-```
+If the request is refused or anything fails, the issue gets a comment with the reasons
+and the `needs-manual-intervention` label; correct the issue and apply
+`ready-for-automation` again. The job never merges anything.
 
 #### Step 5: PR Review & Merge (Admins)
 
-Repo admins will:
-- Review the auto-generated code
-- Verify configuration is correct
-- Approve and merge the PR
+The PR is opened with `GITHUB_TOKEN`, so its checks start only when an admin closes and
+reopens it (or pushes to it). An admin resolves any declared dependency the body marks
+(a smile entry or a reviewed `dependency_overrides` entry, [runbook step
+2.2](runbooks/ig-release.md#step-2-2)), checks the targets and the unversioned default,
+and merges it outside an event freeze. The merge opens the version's IG Release Tracking
+issue. Without the `smile` target the merge rolls no server; the steps below are for a
+version that reaches aucore.
 
 #### Step 6: Deployment
 
@@ -138,7 +124,7 @@ terminology server files gets the notice below followed by the terminology hand 
 Your requested changes have been approved and merged into the main branch.
 
 **What was merged:**
-Add International Patient Summary 2.0.0 to aucore (Issue #42)
+Add International Patient Summary 2.0.0 to the IG catalogue
 
 ### The merge deploys it
 Argo CD syncs the Smile workload (the `smilecdr` Application) from `main` on its own, so nobody needs to run anything:
@@ -175,11 +161,19 @@ All acceptance criteria met!
 
 A repo admin will close the issue once confirmed.
 
-### Notes: version bumps, custom package URLs, and batching
+### Notes: versions side by side, source URLs, and batching
 
-- **Version bumps replace in place.** When the request is an *Update*, the automation matches the existing package by its FHIR package **id** (not the filename) and swaps the version in `startup_installation_specs` in place, reusing the existing filename stem (e.g. `package-aucore-2.0.0.json` → `package-aucore-2.1.0-draft.json`). If the old package file ends up referenced by no node, it is deleted and its `values-common.yaml` / `smile/terraform/main.tf` entries are removed automatically. A file still used by another node is kept (`aucore` is the only node today). Install order is preserved; packages are never re-sorted.
-- **Custom Package URL.** Most IGs, including `-draft`/`-preview` versions, resolve from `packages.fhir.org` and need nothing extra. Use the template's **Custom Package URL** field only when a package is not on the registry or when a specific publication build must override a stale registry copy. (Tip: check existence with a GET, since `packages.fhir.org` returns 404 to `HEAD` requests.)
-- **Batch related bumps into one issue/PR.** Separate IG issues each produce their own PR editing the same three files (`simplified-multinode.yaml`, `values-common.yaml`, `smile/terraform/main.tf`), so two open at once will conflict on merge. For a coordinated set (e.g. AU Base + AU Core + IPS for a testing event), request them together or merge them one at a time, rebasing in between.
+- **Versions go beside each other.** A new entry never replaces an older version: the
+  Smile seed keeps every version in install order, oldest first, and a version leaves it
+  only when its catalogue entry is `retired` ([runbook step 2.2](runbooks/ig-release.md#step-2-2)).
+- **Package source URL.** Most IGs, including `-draft` and `-preview` versions, resolve from
+  `packages.fhir.org` and need nothing extra. Give a source URL only for a package that is
+  not on the registry. (Tip: check existence with a GET, since `packages.fhir.org` returns
+  404 to `HEAD` requests.)
+- **Batch coupled versions into one PR.** Each request opens its own PR, and each edits
+  `igs.yaml` and the seed, so two open at once conflict on merge. For a coupled set (an AU
+  Base and AU Core ballot), merge one and let the second be rebased, or add the second
+  entry to the first PR's branch by hand.
 
 ### Gotchas that have bitten IG releases
 
@@ -187,10 +181,10 @@ Each of these has happened on a real release. The runbook's
 [gotchas reference](runbooks/ig-release.md#8-gotchas-reference) covers the Inferno side as
 well, with the step each one bites in.
 
-- **Tick "install automatically".** The box is unticked by default, and unticked writes
-  `STORE_ONLY`: the package is stored but its conformance resources are not installed, so
-  profile validation against the new version quietly stops (#84, #86).
-  `scripts/apply_ig_release.py` also defaults to `STORE_ONLY`.
+- **`STORE_ONLY` installs nothing.** The package is stored but its conformance resources
+  are not installed, so profile validation against that version quietly stops (#84, #86).
+  The catalogue installs by default; a new entry copies `smile.install_mode` from its
+  package's newest entry, so check it in the PR.
 - **"Fetch dependencies" fetches nothing** once any version of a dependency is present, so
   it never upgrades one. Add a missing dependency version as its own pinned package, ahead
   of the IG (#86, #91, #92).
@@ -408,7 +402,7 @@ The workflow will:
 
 | Request Type | Examples | Timeline |
 |--------------|----------|----------|
-| **IG Release** | Add IPS 3.0.0, Update AU Core | 1-2 weeks |
+| **IG Release** | Add IPS 3.0.0 to the catalogue, add an AU PS draft from hl7.org.au for tx.dev | 1-2 weeks |
 | **Configuration** | Enable subscriptions, Add endpoint | 1-3 weeks |
 | **Operations** | Load test data, Refresh environment | Hours to days |
 | **Terminology Content** | Watch a package on tx.dev / tx.hl7 | 1-2 weeks |
@@ -444,35 +438,26 @@ Track your request through these stages:
 
 #### When a New Issue is Created
 
-1. **Review the automated validation comment**
-   - Check if all fields are valid
-   - Review the dry-run preview
-   - Verify package ID is correct
+1. **Review the preview comment**
+   - It shows the catalogue PR the request would open, or why it cannot be made
+   - For an author without triage access, run it first:
+     `gh workflow run issue-opened.yml -f issue_number=<N> -f job_type=validate-ig`
+   - Check the targets against the runbook's scope table
 
-2. **Add technical details if needed**
-   ```markdown
-   ## Technical Implementation Plan
-
-   **Estimated effort:** 30 minutes
-   **Target completion:** 2025-11-20
-
-   **Notes:**
-   - Package ID auto-generated as hl7.fhir.uv.ips
-   - Will update aucore and ereq nodes
-   - Standard configuration, no special requirements
-   ```
-
-3. **Approve for automation**
+2. **Approve for automation**
    - Add label: `ready-for-automation`
    - Workflow triggers automatically (~1 minute)
 
-4. **Review the auto-generated PR**
-   - Check package JSON file
-   - Verify simplified-multinode.yaml updates
-   - Confirm smile/terraform/main.tf changes
-   - Approve and merge
+3. **Review the catalogue PR**
+   - Close and reopen it so `Validate IG Catalogue` runs (it was opened with `GITHUB_TOKEN`)
+   - Check the entry in `igs.yaml`: targets, `unversioned_default`, the copied
+     `smile.install_mode`, and for a package new to the catalogue its title and
+     `smile_file_stem`
+   - Resolve each declared dependency the body marks in bold
+     ([runbook step 2.2](runbooks/ig-release.md#step-2-2))
+   - Approve and merge; the merge opens the version's IG Release Tracking issue
 
-5. **Merge, then wait for the roll**
+4. **With the smile target, wait for the roll**
    - Merge outside an event freeze: the merge is the deploy, and Argo CD rolls Smile
      within about 2 minutes (up to 20 minutes for the new pod to be ready)
    - The new pod installs the packages from its seed config; do not run `Re/load IG
@@ -534,15 +519,18 @@ Track your request through these stages:
 
 ### Troubleshooting
 
-**Validation fails:**
-- Check issue body formatting
-- Ensure required fields are filled
-- Verify node checkboxes are checked
+**The IG request preview refuses the request:**
+- The comment lists the reasons (a field not in the form's shape, a version already in
+  `igs.yaml`, a package not on packages.fhir.org with no source URL or planned date, a
+  source host outside packages.fhir.org, packages2.fhir.org and hl7.org.au, a catalogue
+  check that fails with the entry)
+- Edit the issue; the preview runs again
 
-**PR creation fails:**
-- Check validation passed first
-- Review workflow logs in Actions tab
-- Verify simplified-multinode.yaml is valid YAML
+**Catalogue PR creation fails (`needs-manual-intervention`):**
+- The issue comment has the reasons, or links the workflow run
+- A branch `ig-request/issue-<N>` left by an earlier run stops a new one: close its PR and
+  delete the branch first
+- Or make the change by hand ([runbook step 0.2](runbooks/ig-release.md#step-0-2))
 
 **Post-merge notice fails (`needs-manual-intervention` on the request):**
 - `pr-merged.yml` could not post its notice; the merge itself still deployed whatever it
@@ -563,7 +551,7 @@ Track your request through these stages:
 **Package not found:**
 - Verify package name and version
 - Check if package is in public registry
-- May need custom `packageUrl`
+- A package outside the registry needs a `source` in its catalogue entry
 
 ---
 
@@ -573,8 +561,8 @@ Track your request through these stages:
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `issue-opened.yml` (job: `validate-ig`) | Issue created/edited with `ig-release` label | Validates issue fields, runs dry-run preview |
-| `issue-labeled.yml` (job: `create-ig-pr`) | Issue labeled `ready-for-automation` | Creates PR with package config changes |
+| `issue-opened.yml` (job: `validate-ig`) | Issue created/edited with `ig-release` label | Previews the catalogue change (`scripts/ig_request.py --dry-run`) |
+| `issue-labeled.yml` (job: `create-ig-pr`) | Issue labeled `ready-for-automation` | Opens the catalogue PR (`igs.yaml`, `igs.json`, the Smile seed) |
 | `pr-merged.yml` | PR merged | Posts the post-merge deployment notice (the merge is the deploy; nothing is dispatched) |
 | `reload-ig-config.yml` | Manual or workflow_call | Re/loads packages on a running node; by hand, only after the post-merge roll |
 | `load-test-data.yml` | Manual or workflow_call | Loads FHIR test data to a node |

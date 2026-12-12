@@ -237,8 +237,13 @@ Review that PR as step 0.2 (the person merging decides the targets and the unver
 default), and close and reopen it so its checks run: it is opened with `GITHUB_TOKEN`,
 which starts no CI. Closing it declines nothing; to decline a version, add it to
 `watch.<package>.ignore` in `igs.yaml` (`watch.<package>.targets` and `enabled: false`
-change what is proposed). Steps 0.1 and 0.2 below stay for what the watcher cannot see: a
-staging package or a branch build, and an older version added on purpose.
+change what is proposed). For what the watcher cannot see (a package on hl7.org.au but not
+on packages.fhir.org, an older version added on purpose, a package new to the catalogue) a
+requester, or the release lead, raises the IG Release request form instead, and its
+automation opens the same kind of catalogue PR ([step 2.1](#step-2-1)). Steps 0.1 and 0.2
+below are the same change by hand, and the only way for a package from any other site (a
+staging or branch build): the form accepts a source on packages.fhir.org,
+packages2.fhir.org or hl7.org.au only, the hosts aehrc/fhir-ig-feeder downloads from.
 
 <a id="step-0-1"></a>
 #### 0.1 Notice the publication
@@ -433,20 +438,36 @@ what that guide leaves implicit.
 <a id="step-2-1"></a>
 #### 2.1 The IG Release request, when one comes in
 
-- **Who:** requester; the release lead turns it into the catalogue change.
+- **Who:** requester; the release lead reviews and merges the catalogue PR.
 - **Where:** [Implementation Guide Release Request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml)
-  (`01-ig-release-request.yml`).
-- **Do:** nothing is required here for a version the release lead adds in step 0.2. When
-  someone outside the team asks for a version through the form, link the request from the
-  catalogue PR and close it when the version is on `aucore`. **Do not add
-  `ready-for-automation`:** its job (`issue-labeled.yml`, `create-ig-pr`) still runs
-  `scripts/apply_ig_release.py`, which edits the seed by hand and replaces the older
-  version in place; the `Validate IG Catalogue` check fails the PR it opens. The slim
-  request form (ADR 0005, Phase 2) will repoint the form and that job at the catalogue.
-- **What goes wrong:** **`fetchDependencies: true` fetches nothing.** Smile treats a
-  dependency as satisfied when any version of that package id is present, so it never
-  upgrades one (tested live, #86 and #91). Missing dependency versions are catalogue
-  entries of their own (step 2.2).
+  (`01-ig-release-request.yml`), the slim form of ADR 0005: package id, version, targets,
+  whether it becomes the unversioned default on aucore, and optionally a package source URL
+  (packages.fhir.org, packages2.fhir.org or hl7.org.au only), a planned publication date
+  and notes.
+- **Do:** nothing is required here for a version the watcher or step 0.2 adds. For a
+  request:
+  1. Read the preview comment (`issue-opened.yml`, `validate-ig`; it runs by itself for an
+     author with triage access, otherwise dispatch it with `job_type: validate-ig`). It is
+     `scripts/ig_request.py --dry-run`: the catalogue change the request would make, or why
+     it cannot be made.
+  2. Add `ready-for-automation`. The `create-ig-pr` job (`issue-labeled.yml`, hosted runner,
+     no Smile credential) runs `scripts/ig_request.py`: it adds the entry beside the
+     package's other versions with the watcher's text edit, renders `igs.json` and, with the
+     `smile` target, the Smile seed, runs both `--check`s, and opens one PR from
+     `ig-request/issue-<number>` that links the issue. A refusal or failure is posted on the
+     issue with `needs-manual-intervention`; correct the issue and add the label again, or
+     make the change by hand (step 0.2).
+  3. Close and reopen the PR so `Validate IG Catalogue` runs (it was opened with
+     `GITHUB_TOKEN`), then review it as step 2.2. Close the request when the version is on
+     its targets.
+- **What goes wrong:**
+  - A new entry copies `smile.install_mode` from its package's newest entry, so a
+    package that is `STORE_ONLY` (IPS, xver-r5.r4) stays so; check it is what the request
+    needs.
+  - **`fetchDependencies: true` fetches nothing.** Smile treats a dependency as satisfied
+    when any version of that package id is present, so it never upgrades one (tested
+    live, #86 and #91). Missing dependency versions are catalogue entries of their own
+    (step 2.2).
 
 <a id="step-2-2"></a>
 #### 2.2 Render the Smile seed from the catalogue
@@ -1226,7 +1247,7 @@ tracking issue:
 
 | Gotcha | Bites in | How you notice | Source |
 |---|---|---|---|
-| Unticked install box writes STORE_ONLY (the request form's `ready-for-automation` job only; the catalogue defaults to install) | [2.1](#step-2-1) | preview comment shows `Install Mode: STORE_ONLY` | #84, #86, #91 |
+| A `STORE_ONLY` smile entry installs no conformance resources (a requested entry copies its package's newest install mode; the catalogue defaults to install) | [2.1](#step-2-1), [2.2](#step-2-2) | the entry or the catalogue PR body shows `install_mode: STORE_ONLY` | #84, #86, #91 |
 | `fetchDependencies: true` pulls nothing if any version is present | [2.1](#step-2-1), [2.2](#step-2-2) | dependency version absent from the dry-run list | #86, #91, #92 |
 | Superseded StructureDefinitions stay active | [2.3](#step-2-3) | version-less search returns two versions | #45; verified 2026-11-26 |
 | Superseded package version stays in the registry after the roll | [2.4](#step-2-4) | the post-roll dry run lists it under Extra | assumes an additive startup install **(unverified)** |
@@ -1313,8 +1334,8 @@ Each item removes checklist lines, which is better than documenting them.
 2. **Make STORE_AND_INSTALL the default and check exact dependency versions.** Done for
    the catalogue path (ADR 0005): a smile entry installs by default, `Validate IG
    Catalogue` fails on a declared dependency that is not served, and
-   `scripts/smile_seed.py` renders the seed. The request form and its
-   `ready-for-automation` job still use the old path until the slim form (Phase 2).
+   `scripts/smile_seed.py` renders the seed. The request form opens a catalogue PR too
+   (`scripts/ig_request.py`), so no path edits the seed by hand.
 3. **Platform CI assertion** in `au-fhir-inferno` `quality-control`: every suite id in
    `web/_test_kits/*.md` and in the warmer exists in the locked gems, the warmer count is
    at most `sessionCacheSize`, and the page `version:` equals the locked gem version.

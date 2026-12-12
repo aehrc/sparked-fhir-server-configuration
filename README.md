@@ -38,7 +38,7 @@ goes through **General / Bug / Question**.
 
 | Offering | What it's for | Automation | Target SLA | Raise request |
 |----------|---------------|------------|------------|---------------|
-| **IG Release** | Add, update, or roll back a FHIR Implementation Guide | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
+| **IG Release** | Add an IG package version to the IG catalogue (`igs.yaml`): the FHIR server, tx.dev, Inferno | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
 | **Configuration Change** | Change Smile CDR modules, endpoints, security, or settings | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=02-configuration-change.yml) |
 | **Operational Request** | Load test data, expunge, refresh, restart, backup/restore | Semi-automated | Hours to days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=03-operational-request.yml) |
 | **Terminology Content Change** | Add/remove/modify IG packages on tx.dev / tx.hl7 | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=04-tx-content-change.yml) |
@@ -170,15 +170,17 @@ sparked-server-configuration/
 
 ## How It Works
 
-At a glance, an IG release flows from issue to deployment like this:
+At a glance, an IG release request flows from issue to deployment like this:
 
 ```
-Issue created → Automatic validation → Admin approves (ready-for-automation)
-→ PR auto-created → Admin reviews & merges → Deployment (auto or manual) → User verifies & closes
+Issue created → Catalogue preview → Admin approves (ready-for-automation)
+→ Catalogue PR auto-created (igs.yaml and what it renders) → Admin reviews & merges
+→ Deployment (the merge, for the smile target) → User verifies & closes
 ```
 
-Validation and PR creation are automated; request approval, PR review, and deployment
-verification are the human gates. For the full lifecycle, per-offering behaviour, and the
+The preview and the PR are automated; request approval, PR review, and deployment
+verification are the human gates. Most versions need no request: the IG version watcher
+proposes each new version of a catalogued package itself. For the full lifecycle, per-offering behaviour, and the
 label legend, see **[docs/SERVICE-CATALOGUE.md](docs/SERVICE-CATALOGUE.md)** and
 **[docs/WORKFLOWS.md](docs/WORKFLOWS.md)**.
 
@@ -400,11 +402,11 @@ The following GitHub configuration is required for CI/CD workflows:
 
 ### Common Issues
 
-**Q: Validation fails with "No nodes selected"**
-- A: Edit the issue and check at least one node checkbox
+**Q: The IG request preview says "Tick at least one target"**
+- A: Edit the issue and tick at least one target checkbox
 
 **Q: PR not created after adding ready-for-automation label**
-- A: Check validation passed first (look for ✅ in validation comment)
+- A: The issue has a comment with the reasons and the `needs-manual-intervention` label; correct the request and apply the label again
 
 **Q: Package deployment fails**
 - A: Check SmileCDR logs, verify package exists in registry, and only outside an event try force_reinstall=true (it uninstalls first, so it is an install on an expunge)

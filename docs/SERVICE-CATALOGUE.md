@@ -31,7 +31,7 @@ rollback), use the **General / Bug / Question** offering.
 
 | Offering | What it's for | Audience | Automation | Target SLA | Raise request |
 |----------|---------------|----------|------------|------------|---------------|
-| [Implementation Guide Release](#implementation-guide-release) | Add, update, or roll back a FHIR IG on the server nodes | Anyone (team assists) | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
+| [Implementation Guide Release](#implementation-guide-release) | Add an IG package version to the IG catalogue (`igs.yaml`) and the services it targets | Anyone (team assists) | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=01-ig-release-request.yml) |
 | [Configuration Change](#configuration-change) | Change Smile CDR modules, endpoints, security, or settings | Anyone (team assists) | Manual | 1 to 3 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=02-configuration-change.yml) |
 | [Operational Request](#operational-request) | Load test data, expunge, refresh, restart, backup/restore | Operators & testers | Semi-automated (test-data load) | Hours to days | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=03-operational-request.yml) |
 | [Terminology Content Change](#terminology-content-change) | Add/remove/modify IG packages on tx.dev / tx.hl7 | Technical requestors | Semi-automated | 1 to 2 weeks | [Raise request](https://github.com/aehrc/sparked-server-configuration/issues/new?template=04-tx-content-change.yml) |
@@ -44,19 +44,29 @@ rollback), use the **General / Bug / Question** offering.
 
 ### Implementation Guide Release
 
-Deploy a new or updated FHIR Implementation Guide (new IG, version update, or rollback) to
-the Sparked FHIR Server nodes.
+Add one FHIR IG package version to the IG catalogue, [`igs.yaml`](../igs.yaml)
+([ADR 0005](adr/0005-ig-catalogue-and-repo-roles.md)), for the services it should reach:
+the Sparked Dev FHIR Server (`smile`), tx.dev (`tx-dev`) and the Inferno sites
+(`inferno-dev`, `inferno`). A watcher already adds each new version of a catalogued
+package once packages.fhir.org publishes it, so the form is for what it cannot see: a
+package published on hl7.org.au but not on packages.fhir.org, an older version, or a
+package new to the catalogue. A package from any other site (a staging or branch build)
+is added by a maintainer by hand. A rollback or a removal goes through General / Bug /
+Question: the catalogue only adds.
 
-- **Audience:** technical and non-technical requestors. Non-technical users can fill in
-  what they can; the team completes the technical details.
-- **Required inputs:** IG name, IG version, NPM package ID, urgency, request type.
-- **Optional inputs:** IG documentation URL, custom package `.tgz` URL, target node
-  (aucore, the only node since 2026-08-02), test-data/examples needs, and
-  package install options.
-- **Fulfilment:** automated validation runs a dry-run and posts a preview comment. An admin
-  gates the request by adding `ready-for-automation`, which triggers an automated PR that
-  edits the package and Terraform config. A human reviews and merges the PR, outside an
-  event freeze. The merge is the deploy: the Argo CD Application `smilecdr` syncs
+- **Audience:** anyone who knows the package id and version.
+- **Required inputs:** package id, version, at least one target.
+- **Optional inputs:** make it the unversioned default on aucore (with `smile` only,
+  [ADR 0006](adr/0006-unversioned-defaults-on-aucore.md)), a package source URL on
+  packages.fhir.org, packages2.fhir.org or hl7.org.au (for a package not on the registry),
+  a planned publication date (for a version announced but not published), notes.
+- **Fulfilment:** a preview comment shows the catalogue change the request would make, or
+  why it cannot be made. An admin gates the request by adding `ready-for-automation`,
+  which opens one PR adding the entry to `igs.yaml` with everything rendered from it
+  (`igs.json`, and the Smile seed when `smile` is a target); a failure is posted on the
+  issue and labels it `needs-manual-intervention`. A human reviews and merges the PR,
+  outside an event freeze; the merge opens the version's IG Release Tracking issue. With
+  the `smile` target the merge is the deploy: the Argo CD Application `smilecdr` syncs
   automatically and rolls the pod within about 2 minutes, and the new pod installs the
   packages from its seed config as it starts (up to 20 minutes to be ready), after which
   the change persists across restarts ([runbook step 2.4](runbooks/ig-release.md#step-2-4)).
@@ -64,13 +74,13 @@ the Sparked FHIR Server nodes.
   `Re/load IG Packages` dry run that lists package drift both ways, runs it live only if
   that dry run shows a missing version (never during the roll), and labels the request
   `deployed` ([runbook step 2.4](runbooks/ig-release.md#step-2-4)).
-- **Automation level:** semi-automated (validate then auto-PR then human merge, which
-  deploys).
+- **Automation level:** semi-automated (preview, then the catalogue PR, then a human
+  merge, which deploys).
 - **SLA:** 1 to 2 weeks end-to-end (calendar lead time); roughly 20 minutes of hands-on time
   once `ready-for-automation` is applied. Add 1 to 2 weeks if an ADR is required.
-- **Example:** "Deploy IPS 2.0.1 to aucore."
-- **Beyond the server:** this offering covers the FHIR server only. The maintainers track
-  each published IG version through tx.dev, test data and the Inferno test kits with an
+- **Example:** "Add AU PS 0.4.0-draft from hl7.org.au to tx.dev."
+- **Beyond the catalogue:** tx.dev, test data and the Inferno test kits each follow the
+  catalogue in their own way. The maintainers track each version through them with its
   IG Release Tracking issue, following the [IG release runbook](runbooks/ig-release.md).
 
 ### Configuration Change
