@@ -1184,7 +1184,7 @@ jobs:
           venv-path: ${{ runner.temp }}/venv
 
       - name: Install dependencies
-        run: uv pip install -r scripts/requirements.txt
+        run: uv pip install --require-hashes -r scripts/requirements.lock
 
       - name: Get issue details
         id: issue
