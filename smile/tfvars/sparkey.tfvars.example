@@ -3,8 +3,10 @@
 #   terraform init -reconfigure -backend-config=backend-sparkey.hcl
 #   terraform plan -var-file=../tfvars/sparkey.tfvars
 #
-# Copy to smile/tfvars/sparkey.tfvars (gitignored) and add the two values that are not
-# committed: cdr_regcred_secret_arn and s3_bucket_name.
+# Copy to smile/tfvars/sparkey.tfvars (gitignored) and add the value that is not
+# committed: cdr_regcred_secret_arn. (s3_bucket_name is gone: the files Smile
+# copies into customerlib now live in the bucket that
+# smile/terraform/customerlib-bucket.tf creates.)
 
 cluster_name = "sparkey"
 

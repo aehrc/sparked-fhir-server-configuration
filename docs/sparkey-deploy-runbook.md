@@ -266,8 +266,12 @@ If you changed `sparkey.tfvars` or the backend file, store it now so the next
 operator gets the same inputs: `scripts/fetch-smile-tfvars.sh push` from the
 repository root (see [smile-deploy-inputs.md](smile-deploy-inputs.md)).
 
-A new generator jar is section B (the `aws_s3_object`) and then section A (the
-`copyFiles` path in `smile/module-config/`).
+A new generator jar is section B (an `aws_s3_object` in the customerlib bucket,
+`smile/terraform/customerlib-bucket.tf`, next to the others in
+`smile/terraform/main.tf`) and then section A (the `copyFiles` path in
+`smile/module-config/`). The IRSA role reads that bucket only; never put
+anything else in it, and never point `copyFiles` or `s3_read_buckets` at a
+bucket that holds anything else, because the grant covers the whole bucket.
 
 ## C. Verify
 
@@ -343,10 +347,9 @@ cp backend-sparkey.hcl.example backend-sparkey.hcl   # set the real state bucket
 cp ../tfvars/sparkey.tfvars.example ../tfvars/sparkey.tfvars
 ```
 
-`sparkey.tfvars` then needs the two values that are never committed:
-`cdr_regcred_secret_arn` and `s3_bucket_name`. Both are the same values the
-existing deployment uses; the secret and the bucket are shared and read-only
-from the server's point of view.
+`sparkey.tfvars` then needs the one value that is never committed:
+`cdr_regcred_secret_arn`, the same value the existing deployment uses; the
+secret is shared and read-only from the server's point of view.
 
 > **Do not delete the `smilecdr_iam_role_name = null` line** from the example.
 > `smile/terraform/terraform.tfvars` is auto-loaded on every run and pins that variable

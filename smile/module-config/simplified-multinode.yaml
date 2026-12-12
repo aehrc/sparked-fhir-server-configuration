@@ -45,10 +45,10 @@ cdrNodes:
       customerlib:
         sources:
         - type: s3
-          bucket: examplebucket-fhir-aws # var.s3_bucket_name in terraform; literal so Argo CD can render this file
+          bucket: smile-customerlib-sparkey # aws_s3_bucket.customerlib in smile/terraform/customerlib-bucket.tf; literal so Argo CD can render this file
           path: /smile/hapi-aups-generator-1.1.0.jar
         - type: s3
-          bucket: examplebucket-fhir-aws
+          bucket: smile-customerlib-sparkey
           path: /smile/hl7.fhir.au.ps-1.1.0-draft.tgz
     # The conformance claims in /metadata, read by ConformanceDeclarationInterceptor
     # (registered on fhir_endpoint below). Smile has no module setting for instantiates
@@ -440,7 +440,7 @@ cdrNodes:
       customerlib:
         sources:
         - type: s3
-          bucket: examplebucket-fhir-aws # var.s3_bucket_name in terraform; literal so Argo CD can render this file
+          bucket: smile-customerlib-sparkey # aws_s3_bucket.customerlib in smile/terraform/customerlib-bucket.tf; literal so Argo CD can render this file
           path: /smile/hapi-aups-generator-1.0.0.jar
     config:
       database: true
@@ -511,7 +511,7 @@ cdrNodes:
       customerlib:
         sources:
         - type: s3
-          bucket: examplebucket-fhir-aws # var.s3_bucket_name in terraform; literal so Argo CD can render this file
+          bucket: smile-customerlib-sparkey # aws_s3_bucket.customerlib in smile/terraform/customerlib-bucket.tf; literal so Argo CD can render this file
           path: /smile/hapi-aups-generator-0.1.0-alpha.jar
     config:
       locked: false
