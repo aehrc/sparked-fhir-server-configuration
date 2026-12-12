@@ -17,9 +17,9 @@
 # YAML parser) and the Smile seed, and run the checks:
 #
 #   pip install -r events/requirements.txt
-#   python scripts/ig_catalogue.py               # render igs.json
 #   python scripts/smile_seed.py                 # render the Smile seed (network
 #                                                # when it adds a smile entry)
+#   python scripts/ig_catalogue.py               # render igs.json
 #   python scripts/ig_catalogue.py --check       # schema, rules, igs.json in step
 #   python scripts/smile_seed.py --check         # the Smile seed in step
 #   python scripts/ig_catalogue.py --check-deps  # declared dependencies (network)
@@ -29,13 +29,16 @@
 # versions and placed after its dependencies, never in place of one. It
 # leaves the seed only when retired; deleting an entry or dropping its smile
 # target is an error. A package's versions install oldest first (FHIR package
-# version order), so the newest installs last (ADR 0006); list them in that
-# order here too. Merging a change to the seed rolls aucore (Argo CD).
+# version order, prereleases in the order HL7 AU publishes them: draft, ballot,
+# preview), so the newest installs last (ADR 0006); list them in that order
+# here too. Merging a change to the seed rolls aucore (Argo CD).
 #
 # Rules CI enforces beyond the schema (scripts/ig_catalogue.py):
 #   - one entry per package and version; every package is named in `packages`
 #   - a package's versions are listed oldest first, in FHIR package version
-#     order (a prerelease such as -ballot1 or -draft before its release)
+#     order: a prerelease before its release, and within one release -draft,
+#     then -ballot, then -preview (AU publication order), then -snapshot, then
+#     any other label alphabetically
 #   - a `source` other than registry cannot target inferno-dev or inferno: the
 #     validator resolves IGs from packages.fhir.org (runbook constraint 1,
 #     hl7au/au-fhir-inferno#130)
@@ -72,7 +75,9 @@ schema_version: 1
 
 # smile_file_stem names a package's seed files on Smile,
 # module-config/packages/package-<stem>-<version>.json. Every package with a
-# smile entry has one. Changing it renames the files and rolls aucore.
+# smile entry has one. It cannot change once the package is seeded: the
+# generator finds the seeded files no longer match and stops, rather than
+# rename them (a rename would roll aucore).
 packages:
   hl7.fhir.au.base: {title: AU Base, smile_file_stem: au-base}
   hl7.fhir.au.core: {title: AU Core, smile_file_stem: aucore}
@@ -97,8 +102,10 @@ provided_by_smile:
   - {package: hl7.fhir.uv.extensions.r4, version: 5.4.1}
 
 # Package files Smile mounts (module-config/values-common.yaml mappedFiles,
-# deploy/smilecdr/mapped-files.yaml) that aucore does not seed. Both are named
-# by the disabled ereq node's seed, kept verbatim for a one-line revert (#87).
+# deploy/smilecdr/mapped-files.yaml) that aucore does not seed and no entry
+# renders. Both are named by the disabled ereq node's seed, kept verbatim for a
+# one-line revert (#87). A retired entry's file that a disabled node still
+# names needs no line here: the generator keeps it mounted by itself.
 # scripts/smile_seed.py keeps each as it is: removing one changes a ConfigMap
 # and restarts Smile, so drop it in a roll that is happening anyway, with the
 # ereq node's config.
@@ -116,8 +123,8 @@ entries:
   - {package: hl7.fhir.au.base, version: 4.2.2-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 4.2.2-preview, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 5.1.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-draft, targets: [tx-dev]}
+  - {package: hl7.fhir.au.base, version: 6.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.base, version: 6.0.0-preview, targets: [tx-dev]}
   # Seeded on aucore as AU Core 2.0.0's base, for AU PS 1.0.0 (#171). Older
   # than the unversioned default: the apply re-saves 7.0.0-preview1 (ADR 0006).
@@ -141,8 +148,8 @@ entries:
   - {package: hl7.fhir.au.core, version: 1.0.0-preview, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 1.0.0, targets: [inferno-dev, inferno]}
   - {package: hl7.fhir.au.core, version: 1.1.0-preview, targets: [tx-dev]}
-  - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-draft, targets: [tx-dev]}
+  - {package: hl7.fhir.au.core, version: 2.0.0-ballot, targets: [tx-dev]}
   - {package: hl7.fhir.au.core, version: 2.0.0-preview, targets: [tx-dev]}
   # Seeded on aucore because AU PS 1.0.0 declares it (#171). Older than the
   # unversioned default: the apply re-saves 3.0.0-preview1 (ADR 0006).

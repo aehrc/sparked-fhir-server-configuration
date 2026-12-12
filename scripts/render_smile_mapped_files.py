@@ -75,11 +75,15 @@ class RenderError(Exception):
 
 class UniqueKeyLoader(yaml.SafeLoader):
     """SafeLoader that refuses a key given twice in one mapping; PyYAML would
-    keep the last one silently, and Helm would mount one file twice or not at all."""
+    keep the last one silently, and Helm would mount one file twice or not at all.
+    A `<<:` merge key is not a key: what it merges in may be overridden by the
+    mapping's own keys, as YAML allows."""
 
     def construct_mapping(self, node, deep=False):
         seen = set()
         for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
             key = self.construct_object(key_node, deep=True)
             if key in seen:
                 raise RenderError(f"line {key_node.start_mark.line + 1}: key {key!r} given twice")

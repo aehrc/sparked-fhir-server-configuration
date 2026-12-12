@@ -444,10 +444,13 @@ what that guide leaves implicit.
      `smile.install_mode`, `smile.fetch_dependencies` or `smile.package_url` only to
      differ. A package new to Smile also needs `smile_file_stem` under `packages`, which
      names its file `module-config/packages/package-<stem>-<version>.json`. List a
-     package's versions oldest first, in FHIR package version order (the check
-     fails otherwise): the seed installs them in that order. To take a version off
-     aucore, set `retired` on its entry; deleting the entry or dropping its `smile`
-     target fails the generator instead of removing it.
+     package's versions oldest first, in FHIR package version order, a release's
+     prereleases in the order HL7 AU publishes them (draft, ballot, preview; the
+     check fails otherwise): the seed installs them in that order. To take a version off
+     aucore, set `retired` on its entry and take it out of any override's `for`;
+     deleting the entry or dropping its `smile` target fails the generator instead of
+     removing it. If a disabled node's seed still names the retired version's file,
+     the file stays mounted until that node's config goes.
   2. For each declared dependency the `Validate IG Catalogue` check reports, add a smile
      entry at the declared version, or a reviewed `dependency_overrides` entry (a shared
      package such as HL7 Terminology or SMART App Launch is served by the newer one
@@ -461,15 +464,19 @@ what that guide leaves implicit.
 
      ```bash
      pip install -r events/requirements.txt
+     python scripts/smile_seed.py             # the Smile seed (first: igs.json's
+                                              # render checks the seed)
      python scripts/ig_catalogue.py           # igs.json
-     python scripts/smile_seed.py             # the Smile seed
      python scripts/ig_catalogue.py --check
      python scripts/smile_seed.py --check
      ```
 
      A run that adds a smile entry reads every smile entry's `package.json` from
      packages.fhir.org to place the new one (any seeded entry may declare it), so it
-     needs the network, and an unreachable package stops it.
+     needs the network, and an unreachable package stops it. The exception is an
+     entry packages.fhir.org does not list yet because it is `planned` or seeded from
+     a `file:` URL: it is skipped with a note, as `ig_catalogue.py --check-deps`
+     skips it.
 
 - **Verify:** the PR adds `module-config/packages/package-<stem>-<version>.json` beside
   the older versions and adds it to aucore's `startup_installation_specs` after its

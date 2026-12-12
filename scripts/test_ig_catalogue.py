@@ -248,10 +248,22 @@ class CatalogueTests(unittest.TestCase):
 
 class VersionOrderTests(unittest.TestCase):
     def test_versions_sort_in_fhir_package_order(self):
-        ordered = ["0.9.0", "1.0.0-ballot", "1.0.0-ballot1", "1.0.0-ballot2", "1.0.0-ballot10", "1.0.0-draft",
-                   "1.0.0-preview", "1.0.0-preview1", "1.0.0-snapshot1", "1.0.0", "1.0.1", "1.1.0-draft",
-                   "1.10.0", "2.0.0-ballot", "2.0.0"]
+        ordered = ["0.9.0", "1.0.0-draft", "1.0.0-draft1", "1.0.0-ballot", "1.0.0-ballot1", "1.0.0-ballot2",
+                   "1.0.0-ballot10", "1.0.0-preview", "1.0.0-preview1", "1.0.0-snapshot1", "1.0.0-alpha",
+                   "1.0.0-rc1", "1.0.0", "1.0.1", "1.1.0-draft", "1.10.0", "2.0.0-ballot", "2.0.0"]
         self.assertEqual(sorted(reversed(ordered), key=c.version_key), ordered)
+
+    def test_au_prereleases_sort_in_publication_order(self):
+        # AU Core 2.0.0: draft 2025-06-16, ballot 2025-07-31, preview 2025-11-27 (package-list.json).
+        self.assertEqual(sorted(["2.0.0-preview", "2.0.0", "2.0.0-ballot", "2.0.0-draft"], key=c.version_key),
+                         ["2.0.0-draft", "2.0.0-ballot", "2.0.0-preview", "2.0.0"])
+        self.assertLess(c.version_key("1.1.0-draft"), c.version_key("1.1.0-ballot1"))
+
+    def test_a_ballot_listed_after_its_draft_passes(self):
+        data = small()
+        data["entries"][0:0] = [{"package": "hl7.terminology.r4", "version": v, "targets": ["tx-dev"]}
+                                  for v in ("7.5.0-draft", "7.5.0-ballot1")]
+        self.assertFalse(any("listed after" in p for p in problems(data)), problems(data))
 
     def test_a_numeric_prerelease_identifier_sorts_before_a_text_one(self):
         self.assertLess(c.version_key("1.0.0-1"), c.version_key("1.0.0-alpha"))
@@ -264,7 +276,7 @@ class VersionOrderTests(unittest.TestCase):
         data = small()
         data["entries"].append({"package": "hl7.terminology.r4", "version": "7.0.0", "targets": ["tx-dev"]})
         self.assertIn("hl7.terminology.r4#7.0.0: listed after 7.5.0, which is newer; list a package's versions "
-                      "oldest first (FHIR package version order)", problems(data))
+                      "oldest first (FHIR package version order, prereleases draft, ballot, preview)", problems(data))
 
     def test_a_prerelease_listed_after_its_release_is_refused(self):
         data = small()

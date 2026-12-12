@@ -99,14 +99,14 @@
     },
     {
       "package": "hl7.fhir.au.base",
-      "version": "6.0.0-ballot",
+      "version": "6.0.0-draft",
       "targets": [
         "tx-dev"
       ]
     },
     {
       "package": "hl7.fhir.au.base",
-      "version": "6.0.0-draft",
+      "version": "6.0.0-ballot",
       "targets": [
         "tx-dev"
       ]
@@ -197,14 +197,14 @@
     },
     {
       "package": "hl7.fhir.au.core",
-      "version": "2.0.0-ballot",
+      "version": "2.0.0-draft",
       "targets": [
         "tx-dev"
       ]
     },
     {
       "package": "hl7.fhir.au.core",
-      "version": "2.0.0-draft",
+      "version": "2.0.0-ballot",
       "targets": [
         "tx-dev"
       ]

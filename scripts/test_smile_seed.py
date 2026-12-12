@@ -317,9 +317,11 @@ class OrderTests(unittest.TestCase):
                  "hl7.fhir.au.core#3.0.0-preview1": {**DEPS["hl7.fhir.au.core#3.0.0-preview1"],
                                                      "hl7.fhir.uv.example": "0.9.0"}}
         smile = set(s.wanted(data))
-        self.assertEqual(s.resolve(data, smile, "hl7.fhir.uv.example", "0.9.0"), "hl7.fhir.uv.example#1.0.0")
-        self.assertEqual(s.resolve(data, smile, "hl7.terminology.r4", "7.2.0"), "hl7.terminology.r4#7.5.0")
-        self.assertIsNone(s.resolve(data, smile, "hl7.fhir.r4.core", "4.0.1"))
+        dependent = "hl7.fhir.au.core#3.0.0-preview1"
+        self.assertEqual(s.resolve(data, smile, dependent, "hl7.fhir.uv.example", "0.9.0"), "hl7.fhir.uv.example#1.0.0")
+        self.assertEqual(s.resolve(data, smile, "hl7.fhir.au.ps#1.0.0", "hl7.terminology.r4", "7.2.0"),
+                         "hl7.terminology.r4#7.5.0")
+        self.assertIsNone(s.resolve(data, smile, dependent, "hl7.fhir.r4.core", "4.0.1"))
         with tree() as root:
             before = seed(root)
             s.generate(data, root, deps(extra))
@@ -360,6 +362,61 @@ class OrderTests(unittest.TestCase):
             with self.assertRaisesRegex(s.SeedError, r"hl7\.fhir\.au\.base#6\.0\.0 is seeded after "
                                                      r"hl7\.fhir\.au\.base#6\.1\.1-draft, a newer version"):
                 s.check(c.load_file(), root)
+
+    def test_an_override_serves_only_the_dependents_its_for_names(self):
+        # As ig_catalogue.dependency_problems: an override reviewed for other
+        # dependents does not serve this one, so it adds no ordering either.
+        data = c.load_file()
+        smile = set(s.wanted(data))
+        self.assertEqual(s.resolve(data, smile, "hl7.fhir.au.base#6.0.0", "hl7.terminology.r4", "7.0.1"),
+                         "hl7.terminology.r4#7.5.0")
+        self.assertIsNone(s.resolve(data, smile, "hl7.fhir.au.base#7.0.0-preview1", "hl7.terminology.r4", "7.0.1"))
+        data["packages"]["hl7.fhir.uv.example"] = EXAMPLE
+        data["entries"].append({"package": "hl7.fhir.uv.example", "version": "1.0.0", "targets": ["smile"]})
+        data["dependency_overrides"].append({
+            "package": "hl7.fhir.uv.example", "version": "0.9.0", "served_by": "hl7.fhir.uv.example#1.0.0",
+            "for": ["hl7.fhir.au.ps#1.0.0"], "reason": "test", "record": "igs.yaml"})
+        # AU Base 6.0.0 declares example 0.9.0, but the override is not for it: the
+        # new entry goes at the end, not before AU Base 6.0.0.
+        extra = {"hl7.fhir.uv.example#1.0.0": {"hl7.fhir.r4.core": "4.0.1"},
+                 "hl7.fhir.au.base#6.0.0": {**DEPS["hl7.fhir.au.base#6.0.0"], "hl7.fhir.uv.example": "0.9.0"}}
+        with tree() as root:
+            before = seed(root)
+            s.generate(data, root, deps(extra))
+            self.assertEqual(seed(root), before + ["package-example-1.0.0.json"])
+
+    def test_au_prereleases_install_in_publication_order(self):
+        # HL7 AU publishes draft, then ballot, then preview: a ballot listed after
+        # the seeded draft is newer, passes the catalogue and installs after it.
+        data = c.load_file()
+        at = data["entries"].index(entry(data, "hl7.fhir.au.ps#1.1.0-draft"))
+        data["entries"].insert(at + 1, {"package": "hl7.fhir.au.ps", "version": "1.1.0-ballot1",
+                                        "targets": ["smile", "tx-dev"]})
+        self.assertEqual(c.version_order_problems(data["entries"]), [])
+        extra = {"hl7.fhir.au.ps#1.1.0-ballot1": DEPS["hl7.fhir.au.ps#1.1.0-draft"]}
+        with tree() as root:
+            before = seed(root)
+            s.generate(data, root, deps(extra))
+            self.assertEqual(seed(root), before + ["package-au-patient-summary-1.1.0-ballot1.json"])
+            self.assertEqual(s.check(data, root), [])
+
+    def test_placement_honours_order_exceptions(self):
+        # AU PS 0.9.0 is older than AU PS 1.0.0, so it goes before it, but it
+        # declares IPS 2.0.1, which comes after AU PS 1.0.0 (the recorded exception).
+        data = c.load_file()
+        at = data["entries"].index(entry(data, "hl7.fhir.au.ps#1.0.0"))
+        data["entries"].insert(at, {"package": "hl7.fhir.au.ps", "version": "0.9.0", "targets": ["smile"]})
+        extra = {"hl7.fhir.au.ps#0.9.0": DEPS["hl7.fhir.au.ps#1.0.0"]}
+        with tree() as root:
+            with self.assertRaisesRegex(s.SeedError, r"au\.ps#0\.9\.0 cannot be placed in the seed: it must follow "
+                                                     r"[^;]*hl7\.fhir\.uv\.ips#2\.0\.1 and precede hl7\.fhir\.au\.ps#1\.0\.0.*ORDER_EXCEPTIONS"):
+                s.generate(data, root, deps(extra))
+            with mock.patch.dict(s.ORDER_EXCEPTIONS, {("hl7.fhir.au.ps#0.9.0", "hl7.fhir.uv.ips#2.0.1"): "test"}):
+                before = seed(root)
+                s.generate(data, root, deps(extra))
+                i = before.index("package-au-patient-summary-1.0.0.json")
+                self.assertEqual(seed(root), before[:i] + ["package-au-patient-summary-0.9.0.json"] + before[i:])
+                self.assertEqual(s.check_deps(data, deps(extra), root), [])
 
     def test_an_impossible_place_is_refused(self):
         data = c.load_file()
@@ -480,6 +537,92 @@ class PackageReaderTests(unittest.TestCase):
             self.assertEqual(tree_diff(c.REPO_ROOT, root), "")
 
 
+class NotPublishedYetTests(unittest.TestCase):
+    """#157 again: AU PS 1.1.0-draft is seeded from a file: URL, planned, and
+    packages.fhir.org does not have it yet."""
+    PS = "https://packages.fhir.org/hl7.fhir.au.ps/1.1.0-draft"
+    LISTING = "https://packages.fhir.org/hl7.fhir.au.ps"
+
+    def reader(self, data: dict, listed: list[str] | None, missing: tuple[str, ...] = (PS,)):
+        """Every package readable from the DEPS table but missing; the AU PS
+        registry listing has listed versions (None: unreachable)."""
+        logs: list[str] = []
+        urls = {s.dependency_url(e, lambda _: None): c.entry_ref(e) for e in c.smile_entries(data)}
+
+        def opener(url: str):
+            if url == self.LISTING:
+                if listed is None:
+                    raise OSError("registry unreachable")
+                return io.BytesIO(json.dumps({"versions": {v: {} for v in listed}}).encode())
+            if url in missing or url not in urls:
+                raise OSError("HTTP Error 404: Not Found")
+            return io.BytesIO(package_tgz(DEPS.get(urls[url], {})))
+        return s.PackageReader(data, opener, logs.append), logs
+
+    def test_a_planned_entry_not_on_the_registry_yet_is_skipped_with_a_note(self):
+        data = c.load_file()
+        reader, logs = self.reader(data, listed=["1.0.0"])
+        self.assertEqual(s.check_deps(data, reader), [])
+        self.assertEqual(reader.skipped, ["hl7.fhir.au.ps#1.1.0-draft"])
+        self.assertIn("note: hl7.fhir.au.ps#1.1.0-draft is planned and not on packages.fhir.org yet; its declared "
+                      "dependencies are not checked, and not used to place entries, until it is", logs)
+
+    def test_a_file_url_entry_not_on_the_registry_yet_is_skipped(self):
+        data = c.load_file()
+        del entry(data, "hl7.fhir.au.ps#1.1.0-draft")["planned"]
+        reader, logs = self.reader(data, listed=["1.0.0"])
+        self.assertEqual(s.check_deps(data, reader), [])
+        self.assertTrue(any("is seeded from a file: URL and not on packages.fhir.org yet" in x for x in logs), logs)
+
+    def test_it_does_not_block_adding_an_entry(self):
+        data = c.load_file()
+        data["entries"].append({"package": "hl7.fhir.au.core", "version": "3.0.0", "targets": ["smile"]})
+        reader, _ = self.reader(data, listed=["1.0.0"])
+        with tree() as root:
+            before = seed(root)
+            s.generate(data, root, lambda r: DEPS["hl7.fhir.au.core#3.0.0-preview1"]
+                       if r == "hl7.fhir.au.core#3.0.0" else reader(r))
+            self.assertEqual(seed(root), before + ["package-aucore-3.0.0.json"])
+
+    def test_a_version_the_registry_lists_still_fails(self):
+        data = c.load_file()
+        reader, _ = self.reader(data, listed=["1.0.0", "1.1.0-draft"])
+        with self.assertRaisesRegex(s.SeedError, r"^hl7\.fhir\.au\.ps#1\.1\.0-draft: could not read package\.json "
+                                                 r"from https://packages\.fhir\.org/hl7\.fhir\.au\.ps/1\.1\.0-draft"):
+            s.check_deps(data, reader)
+
+    def test_an_unreachable_registry_still_fails(self):
+        data = c.load_file()
+        reader, _ = self.reader(data, listed=None)
+        with self.assertRaisesRegex(s.SeedError, r"hl7\.fhir\.au\.ps#1\.1\.0-draft: could not read"):
+            s.check_deps(data, reader)
+
+    def test_a_published_entry_neither_planned_nor_from_a_file_url_still_fails(self):
+        data = c.load_file()
+        reader, _ = self.reader(data, listed=["1.0.0"], missing=("https://packages.fhir.org/hl7.fhir.au.ps/1.0.0",))
+        with self.assertRaisesRegex(s.SeedError, r"hl7\.fhir\.au\.ps#1\.0\.0: could not read"):
+            s.check_deps(data, reader)
+
+    def test_an_exception_whose_dependent_is_skipped_is_not_reported_stale(self):
+        data = c.load_file()
+        with mock.patch.dict(s.ORDER_EXCEPTIONS, {("hl7.fhir.au.ps#1.1.0-draft", "hl7.fhir.uv.ips#2.0.1"): "test"}):
+            reader, _ = self.reader(data, listed=["1.0.0"])
+            self.assertEqual(s.check_deps(data, reader), [])
+
+
+class WriteTests(unittest.TestCase):
+    def test_a_rewritten_file_keeps_its_mode_and_a_new_one_gets_the_usual_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "old.txt").write_text("a\n")
+            os.chmod(root / "old.txt", 0o640)
+            s.write(root, {Path("old.txt"): "b\n", Path("new.txt"): "c\n"})
+            self.assertEqual((root / "old.txt").read_text(), "b\n")
+            self.assertEqual((root / "old.txt").stat().st_mode & 0o777, 0o640)
+            self.assertEqual((root / "new.txt").stat().st_mode & 0o777, s.new_file_mode())
+            self.assertEqual(s.new_file_mode() & 0o044, 0o644 & 0o044 & ~os.umask(os.umask(0)))
+
+
 class RemovalTests(unittest.TestCase):
     def test_a_retired_entry_is_not_seeded_and_its_file_goes(self):
         data = retire(c.load_file(), "hl7.fhir.au.ps#1.0.0")
@@ -528,11 +671,53 @@ class RemovalTests(unittest.TestCase):
             for name in before:
                 self.assertTrue((root / s.PACKAGES / name).exists(), name)
 
-    def test_a_file_another_node_still_names_is_kept(self):
+    def test_retiring_an_entry_another_node_still_names_keeps_its_file_mounted(self):
         # The disabled hl7au node seeds AU Base 6.1.1-draft and AU Core 2.1.0-draft.
-        data = retire(c.load_file(), "hl7.fhir.au.base#6.1.1-draft")
-        with tree() as root, self.assertRaisesRegex(s.SeedError, "package-au-base-6.1.1-draft.json, which is neither"):
+        # Retiring it in igs.yaml (retired, and out of the overrides' `for`) is the
+        # whole change: no hand edit of the other node.
+        name, r = "package-au-base-6.1.1-draft.json", "hl7.fhir.au.base#6.1.1-draft"
+        data = retire(c.load_file(), r)
+        for o in data["dependency_overrides"]:
+            o["for"] = [x for x in o["for"] if x != r]
+        self.assertEqual(c.schema_problems(data) + c.rule_problems(data, seeded=[]), [])
+        with tree() as root:
+            before = seed(root)
+            files = {rel: (root / rel).read_text() for rel in (s.VALUES, s.MAPPED_OUT, s.PACKAGES / name)}
+            changes = s.generate(data, root, no_network)
+            self.assertEqual(changes, [
+                f"aucore no longer seeds {name} (hl7.fhir.au.base#6.1.1-draft is retired; it stays mounted, "
+                "since another node's seed names it)"])
+            self.assertEqual(seed(root), [n for n in before if n != name])
+            self.assertIn(f"classpath:/config_seeding/{name}", (root / s.MULTINODE).read_text())
+            for rel, text in files.items():
+                self.assertEqual((root / rel).read_text(), text, rel)
+            self.assertEqual(s.check(data, root), [])
+            self.assertEqual(s.mapped.unmounted_seed_files(root), [])
+            self.assertEqual(c.seed_problems(data, c.seeded_packages(root / s.MULTINODE, root / s.PACKAGES)), [])
+            self.assertEqual(s.generate(data, root, no_network), [])
+
+    def test_retiring_an_entry_also_listed_as_unseeded_works(self):
+        name = "package-aucore-2.1.0-draft.json"
+        data = retire(c.load_file(), "hl7.fhir.au.core#2.1.0-draft")
+        data["smile_unseeded_files"].append({"file": name, "reason": "test"})
+        with tree() as root:
             s.generate(data, root, no_network)
+            self.assertNotIn(name, seed(root))
+            self.assertIn(name, registered(root))
+            self.assertEqual(s.check(data, root), [])
+
+    def test_a_retired_file_no_other_node_names_goes(self):
+        # Once the other node stops naming it, the next run drops the file.
+        name = "package-au-base-6.1.1-draft.json"
+        data = retire(c.load_file(), "hl7.fhir.au.base#6.1.1-draft")
+        with tree() as root:
+            s.generate(data, root, no_network)
+            path = root / s.MULTINODE
+            path.write_text(path.read_text().replace(f"classpath:/config_seeding/{name} ", ""))
+            s.generate(data, root, no_network)
+            self.assertFalse((root / s.PACKAGES / name).exists())
+            self.assertNotIn(name, registered(root))
+            self.assertEqual(s.check(data, root), [])
 
     def test_unseeded_files_stay_mounted_and_must_exist(self):
         data = c.load_file()
@@ -618,6 +803,13 @@ class MappedFilesTests(unittest.TestCase):
     def test_a_package_mounted_outside_config_seeding_is_refused(self):
         with self.assertRaisesRegex(s.mapped.RenderError, "package-a-1.json .path /elsewhere. is not a package spec"):
             s.mapped.registered_packages("mappedFiles:\n  package-a-1.json:\n    path: /elsewhere\n")
+
+    def test_merge_keys_load_and_may_be_overridden(self):
+        doc = s.mapped.load_yaml("base: &b {path: /a, x: 1}\nf:\n  <<: *b\n  path: /b\n", "test")
+        self.assertEqual(doc["f"], {"path": "/b", "x": 1})
+        with self.assertRaisesRegex(s.mapped.RenderError, "given twice"):
+            s.mapped.load_yaml("base: &b {x: 1}\nf:\n  <<: *b\n  y: 1\n  y: 2\n", "test")
+        self.assertEqual(c.load("base: &b {x: 1}\nf:\n  <<: *b\n  x: 2\n")["f"], {"x": 2})
 
     def test_a_name_given_twice_is_refused(self):
         with self.assertRaisesRegex(s.mapped.RenderError, "given twice"):
