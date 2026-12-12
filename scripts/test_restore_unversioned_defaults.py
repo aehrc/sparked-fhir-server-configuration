@@ -66,26 +66,49 @@ class FakeHapi(r.Http):
         return json.loads(json.dumps(self.store[(rtype, rid)]))
 
     def put(self, rtype, rid, body, headers=None):
+        # aucore validates FHIR request bodies and rejects these resources.
+        raise RuntimeError(f"PUT /{rtype}/{rid}: HTTP 422 request validation")
+
+    def patch(self, rtype, rid, ops, headers=None):
+        """JSON Patch with HAPI's tag rules: tags dropped by a write are kept
+        unless X-Meta-Snapshot-Mode: TAG, new tags go first, and a write that
+        changes nothing is suppressed."""
         old = self.store[(rtype, rid)]
-        strip = lambda d: {k: v for k, v in d.items() if k not in ("meta", "id")}  # noqa: E731
+        doc = json.loads(json.dumps(old))
+        for op in ops:
+            parts = op["path"].strip("/").split("/")
+            parent = doc
+            for k in parts[:-1]:
+                parent = parent[int(k)] if isinstance(parent, list) else parent[k]
+            last = parts[-1]
+            if op["op"] == "test":
+                got = parent[int(last)] if isinstance(parent, list) else parent.get(last)
+                if got != op["value"]:
+                    raise RuntimeError(f"PATCH /{rtype}/{rid}: HTTP 400 test failed at {op['path']}")
+            elif op["op"] == "add":
+                if isinstance(parent, list):
+                    parent.append(op["value"]) if last == "-" else parent.insert(int(last), op["value"])
+                else:
+                    parent[last] = op["value"]
+            elif op["op"] == "remove":
+                del parent[int(last) if isinstance(parent, list) else last]
         old_tags = old["meta"].get("tag", [])
-        new_tags = body.get("meta", {}).get("tag", [])
+        new_tags = doc["meta"].get("tag", [])
         if (headers or {}).get("X-Meta-Snapshot-Mode") == "TAG":
             tags = new_tags
         else:
-            tags = old_tags + [t for t in new_tags if t not in old_tags]
-        if strip(old) == strip(body) and tags == old_tags:
+            tags = [t for t in new_tags if t not in old_tags] + old_tags
+        strip = lambda d: {k: v for k, v in d.items() if k not in ("meta", "id")}  # noqa: E731
+        if strip(old) == strip(doc) and tags == old_tags:
             return old  # suppressed no-op
         self.clock += 1
         self.writes += 1
-        stored = json.loads(json.dumps(body))
-        stored["id"] = rid
+        stored = {k: v for k, v in doc.items() if k != "meta"}
         stored["meta"] = {"versionId": str(int(old["meta"]["versionId"]) + 1), "lastUpdated": f"{self.clock:06d}"}
         if tags:
             stored["meta"]["tag"] = tags
         self.store[(rtype, rid)] = stored
         return stored
-
 
 CATALOGUE = {
     "entries": [
@@ -194,9 +217,9 @@ class RestoreTests(unittest.TestCase):
     def test_a_half_finished_resave_is_finished(self):
         s = self.server()
         rid = next(k[1] for k, v in s.store.items() if v["version"] == "3.0.0" and v["name"] == "patient")
-        body = s.read("StructureDefinition", rid)
-        body["meta"]["tag"] = [{"system": r.TAG_SYSTEM, "code": r.TAG_CODE}]
-        s.put("StructureDefinition", rid, body)  # PUT 1 landed, PUT 2 never ran
+        s.patch("StructureDefinition", rid, [{"op": "add", "path": "/meta/tag",
+                                               "value": [{"system": r.TAG_SYSTEM, "code": r.TAG_CODE}]}])
+        # patch 1 landed, patch 2 never ran
         code, out = self.go(s, apply=False)
         self.assertIn("still carries the re-save marker tag", out)
         code, out = self.go(s, apply=True)
@@ -218,20 +241,39 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(self.newest(s, "patient"), "3.0.0", lines)
         self.assertTrue(any("seed wait timed out" in x for x in lines), lines)
 
-    def test_a_failed_put_is_reported_not_raised(self):
+    def test_a_failed_write_is_reported_not_raised(self):
         s = self.server()
-        real = s.put
+        real = s.patch
 
-        def flaky(rtype, rid, body, headers=None):
-            if body.get("name") == "condition":
-                raise RuntimeError("PUT refused: HTTP 403")
-            return real(rtype, rid, body, headers)
-        s.put = flaky
+        def flaky(rtype, rid, ops, headers=None):
+            if s.store[(rtype, rid)].get("name") == "condition":
+                raise RuntimeError("PATCH refused: HTTP 403")
+            return real(rtype, rid, ops, headers)
+        s.patch = flaky
         code, out = self.go(s, apply=True)
         self.assertEqual(code, 1)
         self.assertIn("re-save failed", out)
         self.assertIn("HTTP 403", out)
         self.assertEqual(self.newest(s, "patient"), "3.0.0")
+
+    def test_a_resource_changed_in_between_is_left_for_the_next_round(self):
+        s = self.server()
+        rid = next(k[1] for k, v in s.store.items() if v["version"] == "3.0.0" and v["name"] == "patient")
+        real = s.read
+
+        def racing(rtype, rid_):
+            body = real(rtype, rid_)
+            if rid_ == rid and body["meta"]["versionId"] == "1":
+                body["meta"]["versionId"] = "0"  # someone wrote it after this read
+            return body
+        s.read = racing
+        with self.assertRaisesRegex(RuntimeError, "test failed at /meta/versionId"):
+            r.resave(s, "StructureDefinition", rid)
+        self.assertEqual(s.store[("StructureDefinition", rid)]["meta"]["versionId"], "1")
+        s.read = real
+        r.resave(s, "StructureDefinition", rid)
+        self.assertEqual(self.newest(s, "patient"), "3.0.0")
+        self.assertNotIn("tag", s.store[("StructureDefinition", rid)]["meta"])
 
     def test_a_failed_read_fails_the_run_without_a_traceback(self):
         s = self.server(order=("old", "new"))

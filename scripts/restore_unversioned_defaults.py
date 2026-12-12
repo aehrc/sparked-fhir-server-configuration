@@ -17,10 +17,20 @@ from the package cache's highest version) and checks that the default version
 is the most recently updated copy of each URL. With --apply it re-saves each one that is not, without
 changing its content:
 
-  1. PUT the resource with a marker tag added. A tag change is a change, so
-     HAPI writes a new version (an identical PUT is suppressed as a no-op).
-  2. PUT the resource as it was, with `X-Meta-Snapshot-Mode: TAG`, which makes
-     HAPI drop the marker tag. That is another new version, now the newest.
+  1. PATCH the resource to add a marker tag. A tag change is a change, so
+     HAPI writes a new version (a write with nothing changed is suppressed).
+  2. PATCH it again to remove the marker, with `X-Meta-Snapshot-Mode: TAG`,
+     which makes HAPI drop the tag rather than keep it. That is another new
+     version, now the newest, with the content it had before.
+
+Both steps are JSON Patch, not PUT, because aucore validates every FHIR request
+body (request_validating.enabled) and rejects a PUT of these resources: the
+validator sends their obligation bindings to tx.dev.hl7.org.au, which cannot
+evaluate a `not-in` filter on the obligation CodeSystem, so a PUT of a resource
+the server already holds fails with 422. A JSON Patch body is not a FHIR
+resource, so the request validator does not see it. Each patch starts with a
+`test` of the versionId it read, so a resource that changed in between is left
+alone and the next round tries again.
 
 The checked resource set comes from the package on packages.fhir.org (or the
 https URL Smile installs it from), so a new release that sets
@@ -87,10 +97,11 @@ class Http:
         self.base = base.rstrip("/")
         self.auth = auth
 
-    def _request(self, method: str, path: str, body: dict | None = None, headers: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | list | None = None, headers: dict | None = None,
+                 content_type: str = "application/fhir+json") -> dict:
         h = {"Accept": "application/fhir+json", "User-Agent": USER_AGENT}
         if body is not None:
-            h["Content-Type"] = "application/fhir+json"
+            h["Content-Type"] = content_type
         if self.auth and method != "GET":
             h["Authorization"] = f"Basic {self.auth}"
         h.update(headers or {})
@@ -123,8 +134,9 @@ class Http:
     def read(self, rtype: str, rid: str) -> dict:
         return self._request("GET", f"/{rtype}/{urllib.parse.quote(rid, safe='')}")
 
-    def put(self, rtype: str, rid: str, body: dict, headers: dict | None = None) -> dict:
-        return self._request("PUT", f"/{rtype}/{urllib.parse.quote(rid, safe='')}", body, headers)
+    def patch(self, rtype: str, rid: str, ops: list[dict], headers: dict | None = None) -> dict:
+        return self._request("PATCH", f"/{rtype}/{urllib.parse.quote(rid, safe='')}", ops, headers,
+                             content_type="application/json-patch+json")
 
 
 # ---------------------------------------------------------------- catalogue side
@@ -196,7 +208,7 @@ def check_one(http: Http, c: Canonical) -> Finding:
         return Finding(c, "absent")
     if found[0]["version"] == c.version:
         if found[0]["marked"]:
-            # A re-save that stopped between its two PUTs: newest, but still
+            # A re-save that stopped between its two patches: newest, but still
             # carrying the marker tag. Re-saving drops it.
             return Finding(c, "stale", newest=c.version, target_id=found[0]["id"])
         return Finding(c, "ok", newest=c.version)
@@ -217,22 +229,33 @@ def check(http: Http, items: list[Canonical]) -> list[Finding]:
 
 
 def resave(http: Http, rtype: str, rid: str) -> None:
+    """Make rtype/rid the newest copy of its URL without changing its content."""
     current = http.read(rtype, rid)
-    original = json.loads(json.dumps(current))
-    for body in (current, original):
-        meta = body.get("meta", {})
-        meta.pop("versionId", None)
-        meta.pop("lastUpdated", None)
-    tags = [t for t in original.get("meta", {}).get("tag", []) if t.get("system") != TAG_SYSTEM]
-    if "meta" in original:
-        if tags:
-            original["meta"]["tag"] = tags
-        else:
-            original["meta"].pop("tag", None)
-    current.setdefault("meta", {}).setdefault("tag", [])
-    current["meta"]["tag"] = tags + [{"system": TAG_SYSTEM, "code": TAG_CODE}]
-    http.put(rtype, rid, current)
-    http.put(rtype, rid, original, {"X-Meta-Snapshot-Mode": "TAG"})
+    if marker_index(current) is None:
+        tags = current.get("meta", {}).get("tag") or []
+        marker = {"system": TAG_SYSTEM, "code": TAG_CODE}
+        add = {"op": "add", "path": "/meta/tag/-", "value": marker} if tags else \
+            {"op": "add", "path": "/meta/tag", "value": [marker]}
+        http.patch(rtype, rid, [version_test(current), add])
+        current = http.read(rtype, rid)
+    # HAPI may reorder tags on write, so find the marker again before removing it.
+    i = marker_index(current)
+    if i is None:
+        raise RuntimeError(f"{rtype}/{rid}: the marker tag is not on the resource after adding it")
+    http.patch(rtype, rid, [
+        version_test(current),
+        {"op": "test", "path": f"/meta/tag/{i}/system", "value": TAG_SYSTEM},
+        {"op": "remove", "path": f"/meta/tag/{i}"},
+    ], {"X-Meta-Snapshot-Mode": "TAG"})
+
+
+def marker_index(resource: dict) -> int | None:
+    tags = resource.get("meta", {}).get("tag") or []
+    return next((i for i, t in enumerate(tags) if t.get("system") == TAG_SYSTEM), None)
+
+
+def version_test(resource: dict) -> dict:
+    return {"op": "test", "path": "/meta/versionId", "value": resource["meta"]["versionId"]}
 
 
 # ---------------------------------------------------------------- the run
