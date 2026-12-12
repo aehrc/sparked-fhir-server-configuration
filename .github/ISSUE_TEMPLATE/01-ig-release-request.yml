@@ -13,7 +13,7 @@ body:
         ## Implementation Guide Release Request
         Sparked lists the IG package versions it serves in one catalogue, [`igs.yaml`](https://github.com/aehrc/sparked-server-configuration/blob/main/igs.yaml) ([ADR 0005](https://github.com/aehrc/sparked-server-configuration/blob/main/docs/adr/0005-ig-catalogue-and-repo-roles.md)). This form asks for one version to be added to it.
 
-        **You may not need this form.** A watcher adds every new version of a package already in the catalogue once packages.fhir.org publishes it. Use this form for what it cannot see: a package published on hl7.org.au but not on packages.fhir.org, an older version, or a package new to the catalogue. A package from any other site (a staging or branch build) is added by a maintainer by hand: raise a General request.
+        **You may not need this form.** A watcher adds every new version of a package already in the catalogue once packages.fhir.org publishes it. Use this form for what it cannot see: a package published on hl7.org.au but not on packages.fhir.org, a branch build of an `hl7au` IG on build.fhir.org (for the Sparked Dev FHIR Server only), an older version, or a package new to the catalogue. Packages on staging.hl7.org.au are not accepted: that site serves plain http only, so give the https copy on hl7.org.au or packages.fhir.org instead. A package from any other site is added by a maintainer by hand: raise a General request.
 
   - type: input
     id: package-id
@@ -38,7 +38,7 @@ body:
     attributes:
       label: Targets
       description: |
-        Where the version should be served. A version from a source URL (below) cannot go to Inferno: its validator reads packages from packages.fhir.org only.
+        Where the version should be served. A version from a source URL (below) cannot go to Inferno: its validator reads packages from packages.fhir.org only. A branch build goes to smile only.
       options:
         - label: smile (the Sparked Dev FHIR Server, smile.sparked-fhir.com/aucore)
         - label: tx-dev (the terminology server tx.dev.hl7.org.au)
@@ -59,7 +59,7 @@ body:
     attributes:
       label: Package source URL
       description: |
-        Only for a package that is not on packages.fhir.org: the https URL of its `package.tgz` on packages.fhir.org, packages2.fhir.org or hl7.org.au. Leave blank for a published package.
+        Only for a package that is not on packages.fhir.org: the https URL of its `package.tgz` on packages.fhir.org, packages2.fhir.org or hl7.org.au, or a branch build, `https://build.fhir.org/ig/hl7au/<repo>/branches/<branch>/package.tgz`. A branch build is downloaded once and committed with its sha256: a later build of the same version needs a new request. Leave blank for a published package.
       placeholder: "https://hl7.org.au/fhir/ps/0.4.0-draft/package.tgz"
     validations:
       required: false

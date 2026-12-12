@@ -23,9 +23,17 @@ The checks:
   - package id, version and targets as igs.schema.json defines them;
   - the version is not in igs.yaml already;
   - a source URL is https to a host a catalogue package may come from
-    (SOURCE_HOSTS, the policy aehrc/fhir-ig-feeder applies), with no port or
-    credentials, also after any redirect; the package found there must name
-    the requested package id and version in its package.json;
+    (SOURCE_HOSTS, the policy aehrc/fhir-ig-feeder applies), or exactly an
+    hl7au branch build on build.fhir.org (ig_catalogue.source_problem), with no
+    port or credentials, also after any redirect, and a branch build never
+    redirected off build.fhir.org; staging.hl7.org.au is refused (plain http
+    only); the package found there must name the requested package id and
+    version in its package.json;
+  - a branch build targets smile only; its package, read once (streamed, at
+    most ig_catalogue.VENDOR_MAX_BYTES, within DOWNLOAD_SECONDS), is committed
+    as ig-packages/<package>-<version>.tgz (vendored_file) and no target reads
+    its URL (ADR 0005, third amendment);
+  - every package read is pinned: the entry's sha256 is of those bytes;
   - with no source, the version is on packages.fhir.org, unless a planned date
     is given that has not gone by (a release announced but not published);
   - the unversioned default can be asked for only with the smile target (ADR
@@ -61,6 +69,7 @@ import os
 import re
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -75,9 +84,15 @@ import ig_watch as w  # noqa: E402
 import smile_seed  # noqa: E402
 
 # The hosts a catalogue package may be downloaded from: the FHIR package
-# registry and HL7 Australia's site. The same list as aehrc/fhir-ig-feeder's
-# catalogue.SourceHosts, which downloads tx-dev entries from these sources.
-SOURCE_HOSTS = ("packages.fhir.org", "packages2.fhir.org", "hl7.org.au")
+# registry and HL7 Australia's site (the same list as aehrc/fhir-ig-feeder's
+# catalogue.SourceHosts), and hl7au branch builds on build.fhir.org, which are
+# vendored (ig_catalogue.source_problem holds the whole policy).
+SOURCE_HOSTS = c.SOURCE_HOSTS
+# Per read of a package: the socket timeout of each read, and the most a whole
+# download may take.
+READ_TIMEOUT = 60
+DOWNLOAD_SECONDS = 300
+CHUNK = 64 * 1024
 # Longest value echoed back in an error line.
 CLIP = 100
 # A source URL: the characters a package URL needs, and none that Markdown or
@@ -124,25 +139,11 @@ def _schema() -> dict:
 
 
 def source_problem(url: str) -> str | None:
-    """Why a source URL is refused, or None. The feeder's SourcePolicy: https,
-    no whitespace, no credentials, the default port, a host in SOURCE_HOSTS."""
-    if any(ch.isspace() for ch in url):
-        return "must not contain whitespace"
-    try:
-        parts = urllib.parse.urlsplit(url)
-        port = parts.port
-    except ValueError:
-        return "is not a URL"
-    if parts.scheme != "https" or not parts.netloc:
-        return "must be an absolute https:// URL"
-    if parts.username is not None or parts.password is not None:
-        return "must not carry credentials"
-    if port is not None:
-        return "must use the default https port"
-    host = (parts.hostname or "").lower()
-    if host not in SOURCE_HOSTS:
-        return f"host {clip(host)} is not one a catalogue package may come from ({', '.join(SOURCE_HOSTS)})"
-    return None
+    """Why a source URL is refused, or None (ig_catalogue.source_problem: https,
+    no whitespace, no credentials, the default port, a host in SOURCE_HOSTS or
+    exactly an allow-listed build.fhir.org branch build; staging.hl7.org.au
+    refused by name)."""
+    return c.source_problem(url)
 
 
 def parse_request(raw: dict) -> Request:
@@ -201,6 +202,11 @@ def parse_request(raw: dict) -> Request:
         if c.INFERNO_TARGETS & set(targets):
             errors.append("A version from a package source URL cannot target inferno-dev or inferno: Inferno's "
                           "validator reads packages from packages.fhir.org only (runbook constraint 1)")
+        others = [t for t in targets if t not in c.BRANCH_BUILD_TARGETS and t not in c.INFERNO_TARGETS]
+        if not why and c.url_host(source) == c.BRANCH_BUILD_HOST and others:
+            errors.append(f"A branch build may target {', '.join(c.BRANCH_BUILD_TARGETS)} only, not "
+                          f"{', '.join(others)}: its package is vendored for Smile, and tx-dev's feed takes "
+                          "published packages only (ADR 0005, third amendment)")
     if planned:
         try:
             if not re.fullmatch(defs["date"]["pattern"], planned):
@@ -225,28 +231,47 @@ def parse_request(raw: dict) -> Request:
 
 
 class _SourceRedirects(urllib.request.HTTPRedirectHandler):
-    """Applies the source policy to every redirect, as the feeder does."""
+    """Applies the source policy to every redirect, as the feeder does, and
+    keeps a branch build on build.fhir.org: no redirect off that host."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         why = source_problem(newurl)
+        if not why and c.url_host(req.full_url) == c.BRANCH_BUILD_HOST != c.url_host(newurl):
+            why = f"leaves {c.BRANCH_BUILD_HOST}; a branch build is read from that host only"
         if why:
             raise urllib.error.URLError(f"redirected to {clip(newurl)}, which {why}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def source_get(url: str) -> bytes:
+def read_capped(resp, limit: int, seconds: float = DOWNLOAD_SECONDS) -> bytes:
+    """A response body read in chunks, refused as soon as it passes limit bytes
+    (or announces more in Content-Length) or the read takes longer than seconds."""
+    length = resp.headers.get("Content-Length") if resp.headers else None
+    if length and length.strip().isdigit() and int(length) > limit:
+        raise c.CatalogueError(f"larger than {limit} bytes (Content-Length {int(length)})")
+    deadline = time.monotonic() + seconds
+    chunks, total = [], 0
+    while chunk := resp.read(CHUNK):
+        total += len(chunk)
+        if total > limit:
+            raise c.CatalogueError(f"larger than {limit} bytes")
+        if time.monotonic() > deadline:
+            raise c.CatalogueError(f"took longer than {seconds:g} seconds to download")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def source_get(url: str, limit: int = c.MAX_PACKAGE_BYTES) -> bytes:
     """GET a package from a source URL, the policy applied before the request
-    and after any redirect, at most c.MAX_PACKAGE_BYTES."""
+    and after any redirect, at most limit bytes, streamed, within
+    DOWNLOAD_SECONDS."""
     why = source_problem(url)
     if why:
         raise urllib.error.URLError(why)
     opener = urllib.request.build_opener(_SourceRedirects)
     req = urllib.request.Request(url, headers={"User-Agent": c.USER_AGENT, "Accept": "*/*"})
-    with opener.open(req, timeout=120) as resp:
-        body = resp.read(c.MAX_PACKAGE_BYTES + 1)
-    if len(body) > c.MAX_PACKAGE_BYTES:
-        raise c.CatalogueError(f"larger than {c.MAX_PACKAGE_BYTES} bytes")
-    return body
+    with opener.open(req, timeout=READ_TIMEOUT) as resp:
+        return read_capped(resp, limit)
 
 
 def package_get(source: str = "") -> c.Fetch:
@@ -260,7 +285,9 @@ def package_get(source: str = "") -> c.Fetch:
     def get(url: str) -> bytes:
         if url not in seen:
             registry = url.startswith(c.REGISTRY + "/") and url != source
-            seen[url] = c.http_get(url) if registry else source_get(url)
+            # A branch build is vendored: at most VENDOR_MAX_BYTES.
+            limit = c.VENDOR_MAX_BYTES if c.url_host(url) == c.BRANCH_BUILD_HOST else c.MAX_PACKAGE_BYTES
+            seen[url] = c.http_get(url) if registry else source_get(url, limit)
         return seen[url]
     return get
 
@@ -281,13 +308,15 @@ class Change:
     plan: w.Plan = field(default_factory=w.Plan)
     published: bool = True  # False: a planned version not on packages.fhir.org yet
     notes: list[str] = field(default_factory=list)
+    files: c.Files = field(default_factory=dict)  # the vendored package, by path, to commit with the entry
 
 
-SeedRender = Callable[[dict], "tuple[smile_seed.Writes, list[str]]"]
+# Renders the Smile seed for a catalogue, given the vendored packages not written yet.
+SeedRender = Callable[[dict, c.Files], "tuple[smile_seed.Writes, list[str]]"]
 
 
-def default_seed_render(data: dict) -> tuple[smile_seed.Writes, list[str]]:
-    return smile_seed.render(data, c.REPO_ROOT, smile_seed.PackageReader(data))
+def default_seed_render(data: dict, files: c.Files) -> tuple[smile_seed.Writes, list[str]]:
+    return smile_seed.render(data, c.REPO_ROOT, smile_seed.PackageReader(data, files=files))
 
 
 def file_stem(package: str, taken: set[str]) -> str:
@@ -318,10 +347,12 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
 
     notes: list[str] = []
     doc: dict | None = None
+    body: bytes | None = None
     published = True
     if req.source:
         try:
-            doc = c.package_manifest(fetch(req.source))
+            body = fetch(req.source)
+            doc = c.package_manifest(body)
         except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError, urllib.error.URLError) as err:
             raise RequestError(f"The package could not be read from {clip(req.source)} ({c.shown(err, CLIP)})") from None
     else:
@@ -333,7 +364,8 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
             versions = set()
         if req.version in versions:
             try:
-                doc = c.package_manifest(fetch(c.package_url({"package": req.package, "version": req.version})))
+                body = fetch(c.source_url({"package": req.package, "version": req.version}))
+                doc = c.package_manifest(body)
             except (OSError, ValueError, KeyError, tarfile.TarError, c.CatalogueError) as err:
                 raise RequestError(f"{clip(r)} is listed on packages.fhir.org but its package could not be "
                                    f"read ({c.shown(err, CLIP)})") from None
@@ -379,6 +411,21 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
     entry: dict = {"package": req.package, "version": req.version}
     if req.source:
         entry["source"] = req.source
+    files: c.Files = {}
+    if body is not None:
+        # The pin: the bytes read once, now. A branch build's are committed
+        # with the entry, and no target reads its URL again (ADR 0005, third
+        # amendment).
+        entry["sha256"] = c.sha256_hex(body)
+        if c.is_branch_build(entry):
+            if len(body) > c.VENDOR_MAX_BYTES:
+                raise RequestError(f"The package at {clip(req.source)} is larger than {c.VENDOR_MAX_BYTES} bytes, "
+                                   "the most a vendored package may be")
+            entry["vendored_file"] = c.vendored_file(entry)
+            files[entry["vendored_file"]] = body
+            notes.append(f"The package is vendored: its bytes, read once from the branch build, are committed as "
+                         f"`{entry['vendored_file']}` ({len(body)} bytes), and no target reads the URL. A newer "
+                         "build of the same version is a new request that replaces the file and the sha256.")
     entry["targets"] = base["targets"]
     if req.unversioned_default:
         entry["unversioned_default"] = True
@@ -394,7 +441,7 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
     except w.WatchError as err:
         raise c.CatalogueError(str(err)) from None
     new = c.load(new_text)
-    found = c.problems(new, seeded=seeded)
+    found = c.problems(new, seeded=seeded, files=files)
     if found:
         raise RequestError(*(f"With this entry, igs.yaml fails its checks: {clip(p, 300)}" for p in found))
 
@@ -402,10 +449,11 @@ def build(req: Request, text: str, *, fetch: c.Fetch, seed_render: SeedRender = 
     # title name it by its id instead.
     change = Change(request=req, entry=entry,
                     title=req.package if new_package else new["packages"][req.package]["title"], text=new_text,
-                    data=new, rendered=c.render_json(new, events_dir), plan=plan, published=published, notes=notes)
+                    data=new, rendered=c.render_json(new, events_dir), plan=plan, published=published, notes=notes,
+                    files=files)
     if "smile" in req.targets:
         try:
-            change.seed_writes, change.seed_changes = seed_render(new)
+            change.seed_writes, change.seed_changes = seed_render(new, files)
         except smile_seed.SeedError as err:
             raise RequestError(f"The Smile seed does not render with this entry: {clip(err, 300)}") from None
     return change
@@ -438,6 +486,11 @@ def pr_body(change: Change, paths: list[str], fetch: c.Fetch, run_url: str | Non
         f"- Targets: {', '.join(e['targets'])}",
         f"- Source: {'`' + e['source'] + '`' if 'source' in e else 'packages.fhir.org'}",
     ]
+    if "sha256" in e:
+        out.append(f"- sha256: `{e['sha256']}`, of the bytes read from the source for this PR")
+    if "vendored_file" in e:
+        out.append(f"- Vendored: `{e['vendored_file']}`, committed in this PR; every target reads it, never the "
+                   "source URL")
     if "smile" in e:
         out.append(f"- Smile install settings, copied from {change.plan.additions[0].after['version']}: "
                    f"{w.flow(e['smile'])}")
@@ -456,7 +509,7 @@ def pr_body(change: Change, paths: list[str], fetch: c.Fetch, run_url: str | Non
     out += ["", "## Declared dependencies", ""]
     if change.published:
         out.extend(line.removeprefix("  ") for line in
-                   w.dependency_lines(e, change.data, {r}, fetch))
+                   w.dependency_lines(e, change.data, {r}, fetch, change.files))
     else:
         out.append("- not read: the version is not published yet")
     out += ["", "## What was rendered", ""]
@@ -476,6 +529,10 @@ def pr_body(change: Change, paths: list[str], fetch: c.Fetch, run_url: str | Non
         "- Check the targets and the unversioned default against the request and the runbook's scope table "
         "(`docs/runbooks/ig-release.md`).",
     ]
+    if "vendored_file" in e and "smile" in e["targets"]:
+        out.append(f"- **Apply `smile/terraform` from this branch before merging.** It uploads `{e['vendored_file']}` "
+                   "to the customerlib bucket (`smile/terraform/ig-packages.tf`). The merge rolls aucore, and its "
+                   "copyFiles fetches the package from there: a pod whose object is missing does not start.")
     if "smile" in e:
         out.append("- Resolve every declared dependency marked in bold above: a smile entry at the declared "
                    "version, or a reviewed `dependency_overrides` entry (for `hl7.fhir.uv.extensions.r4`, after "
@@ -498,13 +555,19 @@ def pr_body(change: Change, paths: list[str], fetch: c.Fetch, run_url: str | Non
 
 def changed_paths(change: Change) -> list[str]:
     """The paths the change writes, relative to the repository root."""
-    return [c.CATALOGUE.name, c.RENDERED.name] + sorted(str(p) for p in change.seed_writes)
+    return ([c.CATALOGUE.name, c.RENDERED.name] + sorted(change.files)
+            + sorted(str(p) for p in change.seed_writes))
 
 
 def write(change: Change, root: Path = c.REPO_ROOT) -> list[str]:
-    """Write igs.yaml, igs.json and the seed under root. Returns changed_paths."""
+    """Write igs.yaml, igs.json, the vendored package and the seed under root.
+    Returns changed_paths."""
     (root / c.CATALOGUE.name).write_text(change.text, encoding="utf-8")
     (root / c.RENDERED.name).write_text(change.rendered, encoding="utf-8")
+    for rel, body in change.files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
     smile_seed.write(root, change.seed_writes)
     return changed_paths(change)
 
