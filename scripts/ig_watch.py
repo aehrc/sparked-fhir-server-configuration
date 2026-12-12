@@ -158,10 +158,11 @@ class Plan:
     promotions: list[dict] = field(default_factory=list)
     published_planned: list[dict] = field(default_factory=list)  # planned entries now on the registry, unchanged
     # <package>#<version>: sha256 to write on an entry that has none (a planned
-    # version now published, or a promotion of one).
+    # registry version now published).
     pins: dict[str, str] = field(default_factory=dict)
     # Entries with a source whose version the registry now has with other bytes
-    # than they pin: not promoted. <package>#<version>: the registry's sha256.
+    # than they pin, or that pin none: not promoted. <package>#<version>: the
+    # registry's sha256.
     differs: dict[str, str] = field(default_factory=dict)
     ignored: list[str] = field(default_factory=list)  # <package>#<version> a watch.ignore list skipped
     unwatched: list[str] = field(default_factory=list)  # packages with watch.enabled false
@@ -241,13 +242,17 @@ def plan(data: dict, fetch: c.Fetch = c.http_get, log=print) -> Plan:
             except (OSError, ValueError, urllib.error.URLError, c.CatalogueError) as err:
                 log(f"skip: {r}: its package could not be read from packages.fhir.org ({err})")
                 continue
-            if "sha256" in e and got != e["sha256"]:
-                log(f"differs: {r} is on packages.fhir.org with sha256 {got}, not the {e['sha256']} it pins; "
-                    "not promoted")
+            # An entry with no pin has no bytes to compare (igs.schema.json
+            # requires one with a source): it is reported, not promoted.
+            if got != e.get("sha256"):
+                if "sha256" in e:
+                    log(f"differs: {r} is on packages.fhir.org with sha256 {got}, not the {e['sha256']} it pins; "
+                        "not promoted")
+                else:
+                    log(f"differs: {r} pins no sha256, so the registry's bytes ({got}) have nothing to match; "
+                        "not promoted")
                 out.differs[r] = got
                 continue
-            if "sha256" not in e:
-                out.pins[r] = got
             out.promotions.append(e)
         # A planned version not on the registry yet is not the floor: a release
         # before it (a fix to the current one) is still new. A package whose
@@ -599,9 +604,9 @@ def pr_body(p: Plan, new: dict, fetch: c.Fetch, problems: list[str], run_url: st
     if p.differs:
         out.append("## On packages.fhir.org with other bytes")
         out.append("")
-        out.append("packages.fhir.org has these versions with a sha256 other than the one the entry pins, so they "
-                   "are not moved to the registry. A person decides: keep the pinned build, or replace the entry "
-                   "(and, on a target that installed it, the package) by hand.")
+        out.append("packages.fhir.org has these versions with a sha256 other than the one the entry pins (or the "
+                   "entry pins none), so they are not moved to the registry. A person decides: keep the pinned "
+                   "build, or replace the entry (and, on a target that installed it, the package) by hand.")
         out.append("")
         for r, sha in sorted(p.differs.items()):
             out.append(f"- `{r}`: packages.fhir.org has `{sha}`")

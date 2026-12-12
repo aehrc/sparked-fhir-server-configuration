@@ -9,9 +9,15 @@
 # seed installs it with a file: packageUrl. The bucket is local.customerlib_bucket
 # (main.tf).
 #
-# Apply this before merging a catalogue change that adds one: the merge rolls
-# aucore through Argo CD, and a pod whose copyFiles object is missing does not
-# start (the old pod keeps serving).
+# When to apply depends on the change (aucore's pods fetch every copyFiles
+# object on each start):
+# - One that adds an object: apply from the pull request's branch before
+#   merging. The merge rolls aucore through Argo CD, and a pod whose copyFiles
+#   object is missing does not start (the old pod keeps serving).
+# - One that removes an object (a version promoted to packages.fhir.org, or
+#   retired): apply after merging, once the rolled pod is running. Applied
+#   earlier, it deletes an object the running pod's copyFiles still names, so
+#   that pod could not start again after a restart.
 
 resource "aws_s3_object" "ig_package_hl7_fhir_au_ps_1_1_0_draft" {
   bucket = local.customerlib_bucket

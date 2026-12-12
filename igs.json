@@ -544,7 +544,8 @@
       "smile": {
         "install_mode": "STORE_ONLY",
         "fetch_dependencies": true,
-        "package_url": "https://hl7.org/fhir/uv/ips/2.0.1/package.tgz"
+        "package_url": "https://hl7.org/fhir/uv/ips/2.0.1/package.tgz",
+        "package_sha256": "5ebcb6d4bfbb32cd0b36b7d2165cb43c1aafc34e2849db3e37ecee07e7d781d2"
       }
     },
     {

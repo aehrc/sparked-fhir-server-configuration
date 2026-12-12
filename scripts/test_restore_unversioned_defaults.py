@@ -4,6 +4,7 @@ behaves like HAPI 8.10.0 where it matters: an identical PUT is a no-op, a tag
 change is a new version, tags survive a PUT unless X-Meta-Snapshot-Mode: TAG,
 and search sorts by lastUpdated."""
 
+import hashlib
 import io
 import json
 import os
@@ -12,6 +13,7 @@ import tarfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ig_catalogue as cat  # noqa: E402
 import restore_unversioned_defaults as r  # noqa: E402
 
 
@@ -130,6 +132,17 @@ PACKAGES = {"p.core#3.0.0": tgz(NEW), "p.core#2.0.0": tgz(OLD), "p.ext#1.0.0": t
 def fetch(url: str) -> bytes:
     pkg, ver = url.rsplit("/", 2)[-2:]
     return PACKAGES[f"{pkg}#{ver}"]
+
+
+class PackageReadTests(unittest.TestCase):
+    def test_a_package_is_read_from_where_smile_gets_it_and_held_to_its_pin(self):
+        e = {"package": "p.core", "version": "3.0.0", "targets": ["smile"],
+             "smile": {"package_url": "https://hl7.org/fhir/p.core/3.0.0",
+                       "package_sha256": hashlib.sha256(PACKAGES["p.core#3.0.0"]).hexdigest()}}
+        self.assertEqual(len(r.package_canonicals(e, fetch)), 3)
+        e["smile"]["package_sha256"] = "0" * 64
+        with self.assertRaisesRegex(cat.CatalogueError, "smile.package_sha256"):
+            r.package_canonicals(e, fetch)
 
 
 class RestoreTests(unittest.TestCase):

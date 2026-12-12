@@ -284,9 +284,10 @@ class CatalogueTests(unittest.TestCase):
     def test_seed_url_must_match_a_non_registry_source(self):
         data = small()
         data["entries"][0]["source"] = "https://hl7.org.au/fhir/a/p.tgz"
-        data["entries"][0]["smile"] = {"package_url": "https://b.example/p.tgz"}
+        data["entries"][0]["smile"] = {"package_url": "https://hl7.org/fhir/a/p.tgz", "package_sha256": PIN}
         self.assertTrue(any("differs from source" in p for p in problems(data)))
-        data["entries"][0]["smile"] = {"package_url": "https://hl7.org.au/fhir/a/p.tgz"}
+        data["entries"][0]["smile"] = {"package_url": "https://hl7.org.au/fhir/a/p.tgz",
+                                       "package_sha256": data["entries"][0]["sha256"]}
         self.assertEqual(problems(data), [])
 
     def test_record_cannot_leave_the_repository(self):
@@ -416,7 +417,7 @@ class DependencyTests(unittest.TestCase):
     def test_https_seed_url_is_where_dependencies_are_read(self):
         data = small()
         url = "https://hl7.org/fhir/uv/x/package.tgz"
-        data["entries"][0]["smile"] = {"package_url": url}
+        data["entries"][0]["smile"] = {"package_url": url, "package_sha256": sha(tgz({"hl7.fhir.r4.core": "4.0.1"}))}
         registry = Registry(REGISTRY)
 
         def fetch(u: str) -> bytes:
@@ -622,7 +623,7 @@ class VendoringTests(unittest.TestCase):
 
     def test_a_vendored_entry_takes_no_package_url(self):
         data, files, _ = branch_build()
-        data["entries"][-1]["smile"] = {"package_url": "file:/home/smile/smilecdr/customerlib/x.tgz"}
+        data["entries"][-1]["smile"] = {"package_url": "https://hl7.org.au/fhir/core/x.tgz", "package_sha256": PIN}
         found = c.problems(data, seeded=[], files=files)
         self.assertTrue(any("smile.package_url is set on a vendored entry" in p for p in found), found)
 
@@ -659,6 +660,114 @@ class VendoringTests(unittest.TestCase):
         del data["entries"][1]["sha256"]  # planned, and published
         found = c.dependency_problems(data, Registry(REGISTRY), log=lambda *_: None, today=c.dt.date(2026, 12, 1))
         self.assertTrue(any("published on packages.fhir.org but igs.yaml has no sha256" in p for p in found), found)
+
+
+class PackageUrlTests(unittest.TestCase):
+    """smile.package_url is where Smile reads the package: the source policy
+    applies to it, and it is pinned by smile.package_sha256."""
+
+    def with_url(self, url: str, pin: str | None = PIN) -> dict:
+        data = small()
+        data["entries"][0]["smile"] = {"package_url": url, **({"package_sha256": pin} if pin else {})}
+        return data
+
+    def test_an_hl7_org_copy_with_its_own_pin_passes(self):
+        self.assertEqual(problems(self.with_url("https://hl7.org/fhir/uv/ips/2.0.1/package.tgz")), [])
+
+    def test_the_source_policy_applies_to_it(self):
+        for url, why in (
+                ("https://example.org/p.tgz", "is not one a catalogue package may come from"),
+                ("https://build.fhir.org/ig/someone/x/branches/main/package.tgz", "is on build.fhir.org"),
+                ("https://build.fhir.org/ig/hl7au/au-fhir-core/branches/main/package.tgz", "vendored_file"),
+                ("https://staging.hl7.org.au/fhir/ps/package.tgz", "plain http only"),
+                ("https://hl7.org:8443/fhir/p.tgz", "default https port")):
+            found = problems(self.with_url(url))
+            self.assertTrue(any(f"smile.package_url {url}" in p and why in p for p in found), (url, found))
+
+    def test_it_needs_its_own_pin_and_is_https_only(self):
+        found = problems(self.with_url("https://hl7.org/fhir/uv/ips/2.0.1/package.tgz", pin=None))
+        self.assertTrue(any("'package_sha256' is a dependency of 'package_url'" in p for p in found), found)
+        found = problems(self.with_url("file:/home/smile/smilecdr/customerlib/x.tgz"))
+        self.assertTrue(any("smile/package_url" in p and "does not match" in p for p in found), found)
+        data = small()
+        data["entries"][0]["smile"] = {"package_sha256": PIN}
+        self.assertTrue(any("'package_url' is a dependency of 'package_sha256'" in p for p in problems(data)))
+
+    def test_the_source_as_package_url_takes_the_source_pin(self):
+        data = small()
+        url = "https://hl7.org.au/fhir/a/p.tgz"
+        data["entries"][0].update(source=url, smile={"package_url": url, "package_sha256": "1" * 64})
+        found = problems(data)
+        self.assertTrue(any("smile.package_sha256 must be the entry's sha256" in p for p in found), found)
+
+    def test_the_download_is_held_to_the_package_pin(self):
+        url = "https://hl7.org/fhir/uv/x/package.tgz"
+        body = tgz({"hl7.fhir.r4.core": "4.0.1"})
+        data = self.with_url(url, pin=PIN)
+        registry = Registry(REGISTRY)
+
+        def fetch(u: str) -> bytes:
+            return body if u == url else registry(u)
+
+        found = c.dependency_problems(data, fetch, log=lambda *_: None, today=c.dt.date(2026, 12, 1))
+        self.assertTrue(any(f"the package at {url} has sha256 {sha(body)}, not the {PIN} igs.yaml pins "
+                            "(smile.package_sha256)" in p for p in found), found)
+        data["entries"][0]["smile"]["package_sha256"] = sha(body)
+        self.assertEqual(c.dependency_problems(data, fetch, log=lambda *_: None, today=c.dt.date(2026, 12, 1)), [])
+
+    def test_ips_pins_the_copy_smile_installs(self):
+        ips = next(e for e in c.load_file()["entries"] if c.entry_ref(e) == "hl7.fhir.uv.ips#2.0.1")
+        self.assertEqual(ips["smile"], {
+            "install_mode": "STORE_ONLY", "fetch_dependencies": True,
+            "package_url": "https://hl7.org/fhir/uv/ips/2.0.1/package.tgz",
+            "package_sha256": "5ebcb6d4bfbb32cd0b36b7d2165cb43c1aafc34e2849db3e37ecee07e7d781d2"})
+        self.assertEqual(ips["sha256"], "7183242b70fb2a9058aa3701fb607517a3c2fd0e3100d1d8c538d744c2adf799")
+
+
+class SourcePinTests(unittest.TestCase):
+    def test_a_planned_entry_with_a_source_needs_a_pin(self):
+        # Only a planned registry version may wait for its pin: one with a
+        # source has bytes to pin now, and the watcher promotes by them.
+        data = small()
+        data["entries"][1]["source"] = "https://hl7.org.au/fhir/core/3.0.0-preview1/package.tgz"
+        del data["entries"][1]["sha256"]
+        found = c.problems(data, seeded=[])
+        self.assertTrue(any("entries/1" in p and "'sha256' is a required property" in p for p in found), found)
+        data["entries"][1]["source"] = "registry"
+        self.assertEqual(c.problems(data, seeded=[]), [])
+
+
+def raw_tgz(members: list[tuple[str, bytes]]) -> bytes:
+    raw = io.BytesIO()
+    with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w") as tar:
+            for name, body in members:
+                info = tarfile.TarInfo(name)
+                info.size = len(body)
+                tar.addfile(info, io.BytesIO(body))
+    return raw.getvalue()
+
+
+class ManifestTests(unittest.TestCase):
+    MANIFEST = json.dumps({"name": "x", "version": "1.0.0"}).encode()
+
+    def test_one_manifest_is_read(self):
+        self.assertEqual(c.package_manifest(raw_tgz([("package/package.json", self.MANIFEST)]))["name"], "x")
+
+    def test_a_second_manifest_is_refused(self):
+        other = json.dumps({"name": "y", "version": "2.0.0"}).encode()
+        for second in ("package/package.json", "./package/package.json", "package//package.json"):
+            body = raw_tgz([("package/package.json", self.MANIFEST), (second, other)])
+            with self.assertRaisesRegex(c.CatalogueError, "more than once"):
+                c.package_manifest(body)
+
+    def test_what_a_package_unpacks_to_is_capped(self):
+        body = raw_tgz([("package/package.json", self.MANIFEST), ("package/other/big.bin", b"\0" * 200_000)])
+        self.assertLess(len(body), 2_000)
+        with mock.patch.object(c, "MAX_UNPACKED_BYTES", 100_000):
+            with self.assertRaisesRegex(c.CatalogueError, "unpacks to more than 100000 bytes"):
+                c.package_manifest(body)
+        self.assertEqual(c.package_manifest(body)["name"], "x")
 
 
 class TrackingIssueTests(unittest.TestCase):

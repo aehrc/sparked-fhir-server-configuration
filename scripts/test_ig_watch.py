@@ -293,13 +293,14 @@ class WatchTests(unittest.TestCase):
 
     def test_a_planned_flow_entry_is_promoted_in_place(self):
         line = ("  - {package: hl7.fhir.au.base, version: 7.0.0, source: https://hl7.org.au/fhir/b.tgz, "
-                "targets: [tx-dev], planned: {expected: 2026-12-20, source: https://example.org/b, "
+                f"sha256: {PIN}, targets: [tx-dev], planned: {{expected: 2026-12-20, source: https://example.org/b, "
                 "confirmed: 2026-12-01}}\n")
         base = f"  - {{package: hl7.fhir.au.base, version: 6.0.0, sha256: {PIN}, targets: [tx-dev]}}\n"
         self.ws.close()
         self.ws = Workspace(CATALOGUE.replace(base, base + line))
-        self.ws.run(registry(hl7_fhir_au_base={"7.0.0": {}}))
-        # It had no pin (planned, unpublished): it gains the registry's, after its version.
+        result = self.ws.run(registry(hl7_fhir_au_base={"7.0.0": {}}))
+        self.assertEqual([c.entry_ref(e) for e in result.plan.promotions], ["hl7.fhir.au.base#7.0.0"])
+        # Its source goes; its pin, which the registry's bytes match, stays.
         self.assertIn(f"  - {{package: hl7.fhir.au.base, version: 7.0.0, sha256: {PIN}, targets: [tx-dev], "
                       "planned: {expected: 2026-12-20, source: https://example.org/b, confirmed: 2026-12-01}}\n",
                       self.ws.catalogue.read_text(encoding="utf-8"))
@@ -321,7 +322,8 @@ class WatchTests(unittest.TestCase):
     def test_a_flow_entry_package_keeps_its_smile_install_mode_but_not_its_url(self):
         text = CATALOGUE.replace(
             "    smile:\n      install_mode: STORE_ONLY\n",
-            "    smile:\n      install_mode: STORE_ONLY\n      package_url: https://example.org/xver.tgz\n")
+            "    smile:\n      install_mode: STORE_ONLY\n      package_url: https://hl7.org/fhir/uv/xver/package.tgz\n"
+            f"      package_sha256: {PIN}\n")
         self.ws.close()
         self.ws = Workspace(text)
         result = self.ws.run(registry(**{"hl7.fhir.uv.xver-r5.r4": {"0.2.0": {}}}))
@@ -493,6 +495,21 @@ class PinTests(unittest.TestCase):
         self.assertEqual(result.plan.differs, {"hl7.fhir.au.ps#1.1.0-draft": other})
         self.assertEqual(self.ws.catalogue.read_text(encoding="utf-8"), CATALOGUE, "the entry keeps its source")
         self.assertTrue(any(line.startswith("differs: hl7.fhir.au.ps#1.1.0-draft") for line in result.logs))
+
+    def test_a_source_entry_without_a_pin_is_not_promoted(self):
+        # igs.schema.json requires a pin on an entry with a source; were one
+        # missing, the registry's bytes would have nothing to match, and
+        # promoting would pin whatever the registry serves.
+        data = c.load(CATALOGUE)
+        ps = next(e for e in data["entries"] if c.entry_ref(e) == "hl7.fhir.au.ps#1.1.0-draft")
+        self.assertIn("source", ps)
+        del ps["sha256"]
+        logs: list[str] = []
+        p = w.plan(data, registry(hl7_fhir_au_ps={"1.1.0-draft": {}}), log=logs.append)
+        self.assertEqual(p.promotions, [])
+        self.assertEqual(p.pins, {})
+        self.assertEqual(p.differs, {"hl7.fhir.au.ps#1.1.0-draft": PIN})
+        self.assertTrue(any("differs: hl7.fhir.au.ps#1.1.0-draft pins no sha256" in x for x in logs), logs)
 
     def branch_build(self, registry_body: bytes | None) -> tuple[Path, bytes]:
         """The workspace with an AU Core branch build vendored for smile; the

@@ -37,8 +37,8 @@ only adds and drops:
     lists them in that order too (ig_catalogue.py checks it). Placing a new
     entry reads the declared dependencies of every smile entry from its
     package.json, so a run that adds one needs the network. An entry the
-    registry does not have yet, because it is planned or seeded from a file:
-    URL, is skipped with a note, as ig_catalogue.py --check-deps skips it.
+    registry does not have yet, because it is planned, is skipped with a note,
+    as ig_catalogue.py --check-deps skips it.
   - A newer version never replaces an older one. An entry leaves the seed, and
     its package file and registrations go, only when it is retired. A seeded
     or mounted package whose entry is gone, or lost its smile target without
@@ -326,17 +326,10 @@ def seed_order(data: dict, current: list[str], declared: Declared,
 # ---------------------------------------------------------------- declared dependencies
 
 
-def dependency_url(entry: dict, log: Callable[[str], None]) -> str:
-    """Where to read an entry's package.json: its https smile.package_url, else its
-    source. A file: package_url is a path inside the Smile pod, which this script
-    cannot read, so the same package id and version is read from the registry
-    (or the source) instead, and the run says so."""
-    url = c.package_url(entry)
-    seed_url = entry.get("smile", {}).get("package_url", "")
-    if seed_url.startswith("file:"):
-        log(f"note: {c.entry_ref(entry)} is seeded from {seed_url}, which cannot be read from here; reading its "
-            f"declared dependencies from {url}, the same package id and version")
-    return url
+def dependency_url(entry: dict) -> str:
+    """Where to read an entry's package.json that is not vendored: its
+    smile.package_url (where Smile gets it), else its source."""
+    return c.package_url(entry)
 
 
 def open_url(url: str) -> IO[bytes]:
@@ -365,8 +358,8 @@ class PackageReader:
     """Declared: reads each smile entry's declared dependencies once, when asked.
 
     An entry read from packages.fhir.org that the registry does not list yet is
-    skipped (None, with a note) when it may not be there yet: it is planned, or
-    seeded from a file: URL, staged before the registry had it (#157). This is
+    skipped (None, with a note) when it may not be there yet, because it is
+    planned. This is
     the tolerance ig_catalogue.py --check-deps has, which also fails a planned
     version still missing after its expected date. Any other failure, and any
     failure for a version the registry lists, stops the run."""
@@ -391,7 +384,7 @@ class PackageReader:
                 raise SeedError(f"{r}: could not read package.json from {entry['vendored_file']} ({err})") from err
         if r not in self.cache:
             entry = self.entries[r]
-            url = dependency_url(entry, self.log)
+            url = dependency_url(entry)
             self.log(f"reading declared dependencies of {r} from {url}")
             try:
                 with self.opener(url) as stream:
@@ -407,14 +400,11 @@ class PackageReader:
         return self.cache[r]
 
     def not_published_yet(self, entry: dict) -> str | None:
-        """Why an entry may be missing from the registry (planned, or seeded from
-        a file: URL), when it is read from there and the registry does not list it."""
-        seed_url = entry.get("smile", {}).get("package_url", "")
-        if not c.is_registry(entry) or seed_url.startswith("https://"):
+        """Why an entry may be missing from the registry (planned), when it is
+        read from there and the registry does not list it."""
+        if not c.is_registry(entry) or entry.get("smile", {}).get("package_url") or "planned" not in entry:
             return None
-        why = "planned" if "planned" in entry else "seeded from a file: URL" if seed_url.startswith("file:") else None
-        if not why:
-            return None
+        why = "planned"
         try:
             with self.opener(f"{c.REGISTRY}/{entry['package']}") as stream:
                 versions = json.load(stream).get("versions") or {}
@@ -698,9 +688,15 @@ TF_HEADER = """\
 # seed installs it with a file: packageUrl. The bucket is local.customerlib_bucket
 # (main.tf).
 #
-# Apply this before merging a catalogue change that adds one: the merge rolls
-# aucore through Argo CD, and a pod whose copyFiles object is missing does not
-# start (the old pod keeps serving).
+# When to apply depends on the change (aucore's pods fetch every copyFiles
+# object on each start):
+# - One that adds an object: apply from the pull request's branch before
+#   merging. The merge rolls aucore through Argo CD, and a pod whose copyFiles
+#   object is missing does not start (the old pod keeps serving).
+# - One that removes an object (a version promoted to packages.fhir.org, or
+#   retired): apply after merging, once the rolled pod is running. Applied
+#   earlier, it deletes an object the running pod's copyFiles still names, so
+#   that pod could not start again after a restart.
 """
 
 

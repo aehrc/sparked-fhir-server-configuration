@@ -25,15 +25,18 @@ import argparse
 import datetime as dt
 import difflib
 import functools
+import gzip
 import hashlib
 import io
 import json
+import posixpath
 import re
 import sys
 import tarfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 from typing import Callable
 
@@ -56,6 +59,11 @@ REGISTRY = "https://packages.fhir.org"
 # and HL7 Australia's site (the same list as aehrc/fhir-ig-feeder's
 # catalogue.SourceHosts), and build.fhir.org for a branch build (below).
 SOURCE_HOSTS = ("packages.fhir.org", "packages2.fhir.org", "hl7.org.au")
+# The hosts a smile.package_url may be on: SOURCE_HOSTS, and hl7.org, where HL7
+# International publishes each version of an IG at its own path (IPS 2.0.1's
+# copy). Only Smile reads smile.package_url, so the list is wider than the
+# feeder's; a branch build is never named there, because it is vendored.
+SMILE_PACKAGE_HOSTS = SOURCE_HOSTS + ("hl7.org",)
 # Hosts refused by name, with what to use instead.
 REFUSED_HOSTS = {
     "staging.hl7.org.au": "serves plain http only, so a package there cannot be read over https; give the https "
@@ -89,6 +97,9 @@ MAX_PACKAGE_BYTES = 200 * 1024 * 1024
 # The largest package/package.json read from a package: a manifest is a few
 # kilobytes, and the download cap does not bound what a .tgz unpacks to.
 MAX_MANIFEST_BYTES = 1024 * 1024
+# The most a package's tar stream may unpack to: the largest seen is
+# hl7.fhir.uv.xver-r5.r4 0.1.0 (12 MB packed, 158 MB unpacked).
+MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
 # A merge that adds more entries than this opens no issues and fails: it is a
 # bulk import or a mistake, and either way not one issue per version.
 MAX_TRACKING_ISSUES = 10
@@ -164,13 +175,14 @@ def is_branch_build(entry: dict) -> bool:
     return not is_registry(entry) and url_host(entry["source"]) == BRANCH_BUILD_HOST
 
 
-def source_problem(url: str) -> str | None:
+def source_problem(url: str, hosts: tuple[str, ...] = SOURCE_HOSTS, branch_builds: bool = True) -> str | None:
     """Why a package source URL is refused, or None: https, no whitespace, no
-    credentials, the default port, and a host in SOURCE_HOSTS, or exactly a
-    BRANCH_BUILD URL of an organisation in BRANCH_BUILD_ORGS. A host in
-    REFUSED_HOSTS is refused by name, whatever the scheme. The policy for
-    every entry's source, and for form 01 before and after each redirect
-    (scripts/ig_request.py)."""
+    credentials, the default port, and a host in hosts, or (with
+    branch_builds) exactly a BRANCH_BUILD URL of an organisation in
+    BRANCH_BUILD_ORGS. A host in REFUSED_HOSTS is refused by name, whatever
+    the scheme. The policy for every entry's source, and for form 01 before
+    and after each redirect (scripts/ig_request.py); package_url_problem
+    applies it to smile.package_url."""
     if any(ch.isspace() for ch in url):
         return "must not contain whitespace"
     try:
@@ -187,6 +199,9 @@ def source_problem(url: str) -> str | None:
         return "must not carry credentials"
     if port is not None:
         return "must use the default https port"
+    if host == BRANCH_BUILD_HOST and not branch_builds:
+        return (f"is on {BRANCH_BUILD_HOST}, whose branch builds are mutable: such a package is committed "
+                "(vendored_file) and read from there, never from its URL (ADR 0005, third amendment)")
     if host == BRANCH_BUILD_HOST:
         m = BRANCH_BUILD.fullmatch(url)
         if not m:
@@ -196,10 +211,16 @@ def source_problem(url: str) -> str | None:
             return (f"is a branch build of the GitHub organisation {m['org']}; only branch builds of "
                     f"{', '.join(BRANCH_BUILD_ORGS)} are accepted")
         return None
-    if host not in SOURCE_HOSTS:
-        return (f"host {shown(host, 100)} is not one a catalogue package may come from ({', '.join(SOURCE_HOSTS)}, "
-                f"or a {BRANCH_BUILD_HOST} branch build of {', '.join(BRANCH_BUILD_ORGS)})")
+    if host not in hosts:
+        also = f", or a {BRANCH_BUILD_HOST} branch build of {', '.join(BRANCH_BUILD_ORGS)}" if branch_builds else ""
+        return f"host {shown(host, 100)} is not one a catalogue package may come from ({', '.join(hosts)}{also})"
     return None
+
+
+def package_url_problem(url: str) -> str | None:
+    """Why a smile.package_url is refused, or None: the source policy, on
+    SMILE_PACKAGE_HOSTS, and never a branch build."""
+    return source_problem(url, SMILE_PACKAGE_HOSTS, branch_builds=False)
 
 
 def vendored_name(entry: dict) -> str:
@@ -386,13 +407,7 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
             for key in ("unversioned_default", "planned"):
                 if key in e:
                     out.append(f"{r}: {key} is set on a retired entry")
-        seed_url = e.get("smile", {}).get("package_url", "")
-        if seed_url and "vendored_file" in e:
-            out.append(f"{r}: smile.package_url is set on a vendored entry; the seed installs the committed "
-                       f"package from customerlib ({seed_package_url({**e, 'smile': {}})}), so drop it")
-        elif not is_registry(e) and seed_url.startswith("https://") and seed_url != e["source"]:
-            out.append(f"{r}: smile.package_url {seed_url} differs from source {e['source']}; "
-                       "they must name the same package")
+        out += package_url_problems(e)
         if e.get("unversioned_default"):
             if e["package"] in defaults:
                 out.append(f"{r}: a second unversioned_default for {e['package']} ({defaults[e['package']]})")
@@ -449,6 +464,31 @@ def rule_problems(data: dict, events_dir: Path = EVENTS_DIR, seeded: list[dict] 
         if package not in packages:
             out.append(f"watch: {package} is not in packages")
     return out + seed_problems(data, seeded)
+
+
+def package_url_problems(entry: dict) -> list[str]:
+    """smile.package_url, where Smile reads the package instead of the source:
+    not on a vendored entry, within the source policy (package_url_problem),
+    the source itself when the entry has one, and pinned by
+    smile.package_sha256 (the schema requires it), which is sha256 when the
+    URL is the source. The bytes are checked where they are downloaded
+    (package_bytes, --check-deps)."""
+    smile = entry.get("smile", {})
+    url = smile.get("package_url")
+    if not url:
+        return []
+    r = entry_ref(entry)
+    if "vendored_file" in entry:
+        return [f"{r}: smile.package_url is set on a vendored entry; the seed installs the committed package "
+                f"from customerlib ({seed_package_url({**entry, 'smile': {}})}), so drop it"]
+    why = package_url_problem(url)
+    if why:
+        return [f"{r}: smile.package_url {url} {why}"]
+    if not is_registry(entry) and url != entry["source"]:
+        return [f"{r}: smile.package_url {url} differs from source {entry['source']}; they must name the same package"]
+    if url == source_url(entry) and smile.get("package_sha256") != entry.get("sha256"):
+        return [f"{r}: smile.package_url is the source, so smile.package_sha256 must be the entry's sha256"]
+    return []
 
 
 def vendored_problems(entry: dict, files: Files | None = None) -> list[str]:
@@ -614,13 +654,19 @@ def http_get(url: str) -> bytes:
 
 
 def package_url(entry: dict) -> str:
-    """Where a download of the package goes: an https smile.package_url (where
-    Smile gets it), else the source. A vendored entry is read from its
-    committed file instead (package_bytes), never from here."""
-    seed_url = entry.get("smile", {}).get("package_url", "")
-    if seed_url.startswith("https://"):
-        return seed_url
-    return source_url(entry)
+    """Where a download of the package goes: smile.package_url (where Smile
+    gets it), else the source. A vendored entry is read from its committed
+    file instead (package_bytes), never from here."""
+    return entry.get("smile", {}).get("package_url") or source_url(entry)
+
+
+def package_pin(entry: dict) -> tuple[str, str | None]:
+    """(field, sha256) the bytes at package_url must have: smile.package_sha256
+    for a smile.package_url, else sha256 (None for a planned entry not pinned
+    yet)."""
+    if entry.get("smile", {}).get("package_url"):
+        return "smile.package_sha256", entry["smile"].get("package_sha256")
+    return "sha256", entry.get("sha256")
 
 
 def package_where(entry: dict) -> str:
@@ -630,37 +676,64 @@ def package_where(entry: dict) -> str:
 
 def package_bytes(entry: dict, fetch: Fetch, files: Files | None = None) -> bytes:
     """The entry's package: its committed file when vendored (checked against
-    sha256 by --check), else downloaded from package_url. A download from the
-    entry's own source must match its sha256, when it has one."""
+    sha256 by --check), else downloaded from package_url, which must match
+    its pin (package_pin) when it has one."""
     if "vendored_file" in entry:
         return vendored_bytes(entry, files)
     url = package_url(entry)
     body = fetch(url)
-    if url == source_url(entry) and "sha256" in entry and sha256_hex(body) != entry["sha256"]:
-        raise CatalogueError(f"the package at {url} has sha256 {sha256_hex(body)}, not the {entry['sha256']} "
-                             "igs.yaml pins: the source changed since the entry was added")
+    field, pin = package_pin(entry)
+    if pin is not None and sha256_hex(body) != pin:
+        raise CatalogueError(f"the package at {url} has sha256 {sha256_hex(body)}, not the {pin} igs.yaml pins "
+                             f"({field}): the package changed since the entry was pinned")
     return body
 
 
+class _Unpacked(io.RawIOBase):
+    """A package's tar stream, gunzipped as it is read, refused once it passes
+    MAX_UNPACKED_BYTES."""
+
+    def __init__(self, tgz: bytes):
+        self.gz = gzip.GzipFile(fileobj=io.BytesIO(tgz))
+        self.total = 0
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buf) -> int:
+        try:
+            n = self.gz.readinto(buf)
+        except (EOFError, zlib.error) as err:
+            raise CatalogueError(f"the package is not a whole gzip stream ({err})") from None
+        self.total += n
+        if self.total > MAX_UNPACKED_BYTES:
+            raise CatalogueError(f"the package unpacks to more than {MAX_UNPACKED_BYTES} bytes")
+        return n
+
+
 def package_manifest(tgz: bytes) -> dict:
-    """package/package.json from a package .tgz. The archive is read member
-    by member up to the manifest, which may be at most MAX_MANIFEST_BYTES."""
-    with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as tar:
+    """package/package.json from a package .tgz. The whole archive is read,
+    streamed and unpacked to at most MAX_UNPACKED_BYTES, so that a second
+    package.json (which another reader might take for the first) is refused;
+    the manifest may be at most MAX_MANIFEST_BYTES."""
+    manifest = None
+    with tarfile.open(fileobj=io.BufferedReader(_Unpacked(tgz)), mode="r|") as tar:
         for member in tar:
-            if member.name != "package/package.json":
+            if posixpath.normpath(member.name) != "package/package.json":
                 continue
+            if manifest is not None:
+                raise CatalogueError("the package holds package/package.json more than once")
             if not member.isfile():
-                break
+                raise CatalogueError("package/package.json is not a file")
             if member.size > MAX_MANIFEST_BYTES:
                 raise CatalogueError(f"package/package.json is larger than {MAX_MANIFEST_BYTES} bytes")
             data = tar.extractfile(member)
-            if data is None:
-                break
-            manifest = json.loads(data.read(MAX_MANIFEST_BYTES + 1))
+            manifest = json.loads(data.read(MAX_MANIFEST_BYTES + 1)) if data else None
             if not isinstance(manifest, dict):
                 raise CatalogueError("package.json is not an object")
-            return manifest
-    raise CatalogueError("no package/package.json in the package")
+    if manifest is None:
+        raise CatalogueError("no package/package.json in the package")
+    return manifest
 
 
 def declared_dependencies(tgz: bytes) -> dict[str, str]:

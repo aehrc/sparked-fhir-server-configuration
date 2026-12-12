@@ -268,6 +268,10 @@ entries:
   - {package: hl7.fhir.au.ereq, version: 1.0.1, sha256: e7ee7dab9a6ef18612720bba35af32bb883b8dd727e0feba6fb47be081f09d05, targets: [tx-dev]}
 
   # ---------------------------------------------------------------- dependencies seeded on aucore
+  # Smile installs the copy HL7 publishes on hl7.org. It differs from the
+  # registry's (sha256) in package.json only: the registry's carries
+  # notForPublication and a file: url from a draft build, and an extra
+  # other/publication-request.json; every resource file is the same.
   - package: hl7.fhir.uv.ips
     version: 2.0.1
     sha256: 7183242b70fb2a9058aa3701fb607517a3c2fd0e3100d1d8c538d744c2adf799
@@ -276,6 +280,7 @@ entries:
       install_mode: STORE_ONLY
       fetch_dependencies: true
       package_url: https://hl7.org/fhir/uv/ips/2.0.1/package.tgz
+      package_sha256: 5ebcb6d4bfbb32cd0b36b7d2165cb43c1aafc34e2849db3e37ecee07e7d781d2
   - {package: hl7.fhir.uv.smart-app-launch, version: 2.2.0, sha256: 0bb498dd09677684239f24d279b6da711cd814449f2f473c2970fbe881ec9c70, targets: [smile]}
   - {package: hl7.terminology.r4, version: 7.5.0, sha256: 1da3004587602c3f5120061abc2309fef1f96668a477a9964354fa9af6fa6e60, targets: [smile]}
   # Declared by AU Core 2.1.0-draft and later and IPS 2.0.1. Already in the
