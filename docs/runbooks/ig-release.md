@@ -260,8 +260,10 @@ output) into the issue.
   `igs.json` (`python scripts/ig_catalogue.py`) and open a PR. Its `Validate IG Catalogue`
   check reads the version's declared dependencies from its `package.json` and fails until
   each is a smile entry or a reviewed `dependency_overrides` entry (for
-  `hl7.fhir.uv.extensions.r4` 5.4.1 or later, after [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md)'s
-  content diff). Merging the PR opens one
+  `hl7.fhir.uv.extensions.r4` later than 5.4.1, after the content diff in
+  [ADR 0004](../adr/0004-uv-extensions-5.3.0-on-aucore.md) and its amendment). An IG
+  package missing at its declared version is seeded; a shared package declared at an
+  older version is served by the newer one aucore carries (#171). Merging the PR opens one
   [IG Release Tracking](https://github.com/aehrc/sparked-fhir-server-configuration/issues/new?template=07-ig-release-tracking.md)
   issue per added version, with the targets filled in from the entry. Until the Smile seed
   generator lands, the Smile change itself still goes through step 2.1; open the tracking
