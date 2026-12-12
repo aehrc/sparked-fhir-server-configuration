@@ -10,6 +10,9 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/issue_field_checks.js'
+      - 'scripts/test_issue_field_checks.js'
+      - '.github/smart-client-tenants.json'
       - 'scripts/manage_smart_users.py'
       - 'scripts/test_manage_smart_users.py'
       - '.github/workflows/validate-config.yml'
@@ -24,6 +27,9 @@ on:
       - 'terraform/**'
       - 'scripts/test_consent_default_readonly.js'
       - 'scripts/test_smart_post_authorize.js'
+      - 'scripts/issue_field_checks.js'
+      - 'scripts/test_issue_field_checks.js'
+      - '.github/smart-client-tenants.json'
       - 'scripts/manage_smart_users.py'
       - 'scripts/test_manage_smart_users.py'
       - '.github/workflows/validate-config.yml'
@@ -134,6 +140,11 @@ jobs:
 
       - name: Run post-authorize script tests
         run: node scripts/test_smart_post_authorize.js
+
+      - name: Run issue field check tests
+        # The scope, redirect URI and tenant checks applied to SMART client
+        # registration issues, and the tenant requester list they read.
+        run: node scripts/test_issue_field_checks.js
 
   validate-terraform:
     name: Validate Terraform

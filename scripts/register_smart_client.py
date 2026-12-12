@@ -144,6 +144,9 @@ class RegistrationResult:
     updated: bool = False
     dry_run: bool = False
     tenant: str = DEFAULT_PARTITION
+    # What a single registration asked for, echoed back to the requester.
+    scopes: List[str] = field(default_factory=list)
+    redirect_uris: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -172,7 +175,7 @@ def scopes_to_authorities(scopes: List[str], tenant: str = DEFAULT_PARTITION) ->
     in the Client Credentials flow. Without these, tokens will authenticate
     but all FHIR requests return 403.
 
-    SMART App Launch clients do NOT need this — their permissions come from the
+    SMART App Launch clients do NOT need this: their permissions come from the
     user who logs in and authorizes the app.
 
     Note: The SmileCDR Admin JSON API uses the field name "permissions" (not
@@ -639,7 +642,7 @@ class SmartClientRegistrar:
                 )
             existing["clientSecrets"] = [{"secret": self.replacement_secret}]
 
-        # Note: pid MUST be kept in the payload — SmileCDR requires it for PUT.
+        # Note: pid MUST be kept in the payload; SmileCDR requires it for PUT.
         # Remove only truly read-only timestamp fields if present.
         for field_name in ("createdDate", "lastUpdatedDate"):
             existing.pop(field_name, None)
@@ -752,6 +755,8 @@ class SmartClientRegistrar:
             )
         result = self.register_client(payload, tenant=effective_tenant)
         result.tenant = effective_tenant
+        result.scopes = list(scopes)
+        result.redirect_uris = list(redirect_uris) if client_type == "smart-app-launch" else []
         return result
 
     def register_bulk(self, clients_file: str) -> RegistrationSummary:
@@ -946,6 +951,9 @@ def generate_summary_json(summary: RegistrationSummary) -> str:
                 "already_exists": r.already_exists,
                 "updated": r.updated,
                 "error_message": r.error_message,
+                "tenant": r.tenant,
+                "scopes": r.scopes,
+                "redirect_uris": r.redirect_uris,
                 # Never include client_secret in JSON summary
             }
             for r in summary.results

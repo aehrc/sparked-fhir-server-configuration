@@ -21,9 +21,11 @@ const PACKAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$/;
 // One https URL with no whitespace, quotes or backslashes.
 const HTTPS_URL = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[^\s"'`<>\\]*)?$/;
-// Redirect URIs may be http (localhost during development) or https. Commas
-// are excluded because the list is handed on comma-separated.
-const REDIRECT_URI = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[^\s,"'`<>\\]*)?$/;
+// Redirect URIs are https on any host, or http on the loopback host only
+// (localhost or 127.0.0.1, for local development). Commas are excluded because
+// the list is handed on comma-separated.
+const REDIRECT_URI_HTTPS = /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[^\s,"'`<>\\]*)?$/;
+const REDIRECT_URI_LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]{1,5})?(\/[^\s,"'`<>\\]*)?$/;
 // Single-line display text: no control characters (so no newlines).
 const SINGLE_LINE = /^[^\x00-\x1f\x7f]{1,200}$/;
 // Atomio feed names, e.g. hl7au-dev, reference.
@@ -32,9 +34,18 @@ const FEED_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VERSION_LIST = /^[A-Za-z0-9.+-]+(\s*,\s*[A-Za-z0-9.+-]+)*$/;
 // OAuth client ids, e.g. patient-dashboard, connectathon-app-01.
 const CLIENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// Space-separated SMART scopes, including v2 forms such as
-// patient/Observation.rs?category=http://loinc.org|1234-5.
-const SCOPES = /^[A-Za-z0-9/*._:?=&|%+-]+([ \t]+[A-Za-z0-9/*._:?=&|%+-]+)*$/;
+// One SMART resource scope: a context, a resource type or "*", then either a
+// v1 access mode (read, write, *) or a v2 permission string (c, r, u, d, s, in
+// that order, at least one), optionally followed by a v2 query such as
+// ?category=http://loinc.org|1234-5.
+const RESOURCE_SCOPE =
+  /^(patient|user|system)\/(\*|[A-Z][A-Za-z]{0,63})\.(read|write|\*|(?=[cruds])c?r?u?d?s?)(\?[A-Za-z0-9_.:/|%=&+-]+)?$/;
+// The non-resource scopes SMART App Launch and OpenID Connect define that the
+// documented flows use.
+const NAMED_SCOPES = new Set([
+  'launch', 'launch/patient', 'launch/encounter',
+  'openid', 'fhirUser', 'profile', 'offline_access', 'online_access',
+]);
 const EMAIL = /^[^\s@"'`<>\\,;]+@[^\s@"'`<>\\,;]+\.[^\s@"'`<>\\,;]+$/;
 
 const TX_ACTION_TYPES = ['Add new package watch', 'Remove package watch', 'Modify existing watch'];
@@ -43,6 +54,17 @@ const SMART_CLIENT_TYPES = ['SMART App Launch', 'Backend Service'];
 
 function check(errors, value, pattern, message) {
   if (value && !pattern.test(value)) errors.push(message);
+}
+
+// A SMART v1 or v2 resource scope, or one of NAMED_SCOPES. Anything else,
+// including Smile CDR's own scope and permission names, is not accepted from
+// an issue.
+function isScope(scope) {
+  return NAMED_SCOPES.has(scope) || RESOURCE_SCOPE.test(scope);
+}
+
+function isRedirectUri(uri) {
+  return REDIRECT_URI_HTTPS.test(uri) || REDIRECT_URI_LOOPBACK.test(uri);
 }
 
 // IG release request (01-ig-release-request.yml).
@@ -94,14 +116,70 @@ function checkSmartClient({ clientId, clientName, clientType, redirectUris, scop
     errors.push(`Client Type must be one of: ${SMART_CLIENT_TYPES.join(', ')}`);
   }
   if (clientType === 'SMART App Launch' && redirectUris) {
-    const bad = redirectUris.split('\n').map(s => s.trim()).filter(s => s && !REDIRECT_URI.test(s));
-    if (bad.length) errors.push('Redirect URIs must be one http:// or https:// URL per line');
+    const bad = redirectUris.split('\n').map(s => s.trim()).filter(s => s && !isRedirectUri(s));
+    if (bad.length) {
+      errors.push('Redirect URIs must be one URL per line, each https://, or http:// on localhost or 127.0.0.1 only');
+    }
   }
-  check(errors, scopes, SCOPES,
-    'Scopes must be a space-separated list of scopes such as launch/patient patient/*.read openid');
+  if (scopes) {
+    const bad = scopes.trim().split(/[ \t]+/).filter(s => !isScope(s));
+    if (bad.length) {
+      errors.push(
+        'Scopes must be a space-separated list of SMART scopes, such as ' +
+        'launch/patient patient/*.read openid fhirUser offline_access or system/*.read. ' +
+        `Not accepted: ${bad.slice(0, 10).join(' ')}`);
+    }
+  }
   check(errors, contactEmail, EMAIL,
     'Contact Email must be a single email address');
   return errors;
 }
 
-module.exports = { checkIgRequest, checkTxRequest, checkSmartClient };
+// Tenant ownership for SMART client requests. registry is the parsed
+// .github/smart-client-tenants.json. DEFAULT is open to every requester; any
+// other tenant must be listed with the requester's GitHub login among its
+// requesters. Returns an error line, or "" when the request may proceed.
+const TENANT_NAME = /^[A-Z0-9][A-Z0-9_-]{0,63}$/;
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+function checkTenantRequester(tenant, author, registry) {
+  if (tenant === 'DEFAULT') return '';
+  const entry = registry && registry.tenants && Object.prototype.hasOwnProperty.call(registry.tenants, tenant)
+    ? registry.tenants[tenant]
+    : null;
+  if (!entry) {
+    return `Tenant ${tenant} is not open to registration requests from issues.`;
+  }
+  const login = String(author || '').toLowerCase();
+  const allowed = (entry.requesters || []).map(r => String(r).toLowerCase());
+  if (!login || !allowed.includes(login)) {
+    return `The issue author (${author || 'unknown'}) is not listed as a requester for tenant ${tenant}.`;
+  }
+  return '';
+}
+
+// Structural check of the tenant registry, for the unit tests.
+function checkTenantRegistry(registry) {
+  const errors = [];
+  if (!registry || !registry.tenants || typeof registry.tenants !== 'object' || Array.isArray(registry.tenants)) {
+    return ['the registry must have a "tenants" object'];
+  }
+  for (const [name, entry] of Object.entries(registry.tenants)) {
+    if (!TENANT_NAME.test(name)) errors.push(`${name}: not an upper-case partition name`);
+    if (name === 'DEFAULT') errors.push('DEFAULT must not be listed; it is open to every requester');
+    const requesters = entry && entry.requesters;
+    if (!Array.isArray(requesters) || requesters.length === 0) {
+      errors.push(`${name}: "requesters" must be a non-empty list of GitHub logins`);
+    } else {
+      for (const r of requesters) {
+        if (typeof r !== 'string' || !GITHUB_LOGIN.test(r)) errors.push(`${name}: ${JSON.stringify(r)} is not a GitHub login`);
+      }
+    }
+  }
+  return errors;
+}
+
+module.exports = {
+  checkIgRequest, checkTxRequest, checkSmartClient, isScope, isRedirectUri,
+  checkTenantRequester, checkTenantRegistry,
+};

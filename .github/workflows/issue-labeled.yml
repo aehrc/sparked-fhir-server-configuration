@@ -1202,6 +1202,51 @@ jobs:
               return;
             }
 
+            // A client in a tenant other than DEFAULT is registered only for a
+            // requester listed for that tenant in .github/smart-client-tenants.json
+            // (read from the checkout, so from the default branch on an issue
+            // event). Anything else goes to the maintainers, with a comment that
+            // says so; the marker file stops the generic failure comment below
+            // from posting a second one.
+            const fs = require('fs');
+            const registry = JSON.parse(fs.readFileSync(
+              `${process.env.GITHUB_WORKSPACE}/.github/smart-client-tenants.json`, 'utf8'));
+            const author = issue.user?.login || '';
+            const tenantRefusal = checks.checkTenantRequester(tenant, author, registry);
+            if (tenantRefusal) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                body: [
+                  '**Registration not automated**',
+                  '',
+                  tenantRefusal,
+                  '',
+                  'Clients in a tenant other than `DEFAULT` are registered automatically only for the GitHub accounts listed for that tenant. A maintainer will pick this request up; if you need a new tenant, or access to an existing one, say so in a comment here.',
+                ].join('\n'),
+              });
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                labels: ['needs-manual-intervention'],
+              });
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber,
+                  name: 'ready-for-automation',
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/smart-client-refused`, tenantRefusal);
+              core.setFailed(`${tenantRefusal} See .github/smart-client-tenants.json.`);
+              return;
+            }
+
       - name: Validate fields
         if: steps.issue.outputs.client_id == '' || steps.issue.outputs.client_name == '' || steps.issue.outputs.client_type == ''
         uses: actions/github-script@v7
@@ -1356,12 +1401,27 @@ jobs:
               ? 'SMART App Launch (Public)'
               : 'Backend Service (Confidential)';
 
-            let body = `## SMART Client Registered\n\n`;
+            // Echo what was registered (scopes, redirect URIs, tenant and type)
+            // so the record on the issue matches the client, whatever the issue
+            // text says now. Scopes and URIs passed issue_field_checks.js, so
+            // they hold no backticks or pipes outside a v2 scope query; pipes
+            // are escaped for the table.
+            const cell = (s) => `\`${String(s).replace(/\|/g, '\\|')}\``;
+            const scopes = (result.scopes || []).map(cell).join(' ') || '(none)';
+            const redirectUris = (result.redirect_uris || []).map(cell).join('<br>');
+
+            let body = result.already_exists
+              ? `## SMART Client Already Exists\n\nA client with this ID was already registered, so nothing was changed. The values below are what this request asked for, not necessarily what the existing client holds; a maintainer can confirm.\n\n`
+              : `## SMART Client Registered\n\n`;
             body += `| Field | Value |\n|-------|-------|\n`;
             body += `| Client ID | \`${result.client_id}\` |\n`;
-            body += `| Client Name | ${result.client_name} |\n`;
+            body += `| Client Name | ${String(result.client_name).replace(/\|/g, '\\|')} |\n`;
             body += `| Client Type | ${clientType} |\n`;
-            body += `| Tenant | \`${tenant}\` |\n`;
+            body += `| Tenant | \`${result.tenant || tenant}\` |\n`;
+            body += `| Scopes | ${scopes} |\n`;
+            if (result.client_type === 'smart-app-launch') {
+              body += `| Redirect URIs | ${redirectUris || '(none)'} |\n`;
+            }
             body += `| Registered On | ${nodes.join(', ')} |\n\n`;
 
             body += `### Endpoints\n\n`;
@@ -1426,6 +1486,8 @@ jobs:
           script: |
             const issueNumber = parseInt(process.env.ISSUE_NUMBER, 10);
             if (!issueNumber) return;
+            // The tenant check has already commented and relabelled the issue.
+            if (require('fs').existsSync(`${process.env.RUNNER_TEMP}/smart-client-refused`)) return;
 
             const body = `**SMART Client Registration Failed**\n\nThe automated registration encountered an error. Please check the [workflow logs](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) for details.\n\nA repo admin may need to register this client manually via the SmileCDR admin console.`;
 
